@@ -211,8 +211,10 @@ private fun HomeScreen(s: AppState, onSettings: () -> Unit, onAdd: () -> Unit, o
     val tr = LocalTr.current
     val p = LocalPalette.current
     val c = LocalContext.current
-    val times = s.alarms.associate { it.id to s.next(it) }
-    val next = s.alarms.filter { it.on }.minOfOrNull { times.getValue(it.id) }
+    // One snapshot: the list below is composed later, when s.alarms may already have changed.
+    val alarms = s.alarms
+    val times = alarms.associate { it.id to s.next(it) }
+    val next = alarms.filter { it.on }.minOfOrNull { times.getValue(it.id) }
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
@@ -229,7 +231,7 @@ private fun HomeScreen(s: AppState, onSettings: () -> Unit, onAdd: () -> Unit, o
         )
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (s.missing.isNotEmpty()) item("needs") { NeedsCard(s) }
-            items(s.alarms.sortedBy { times.getValue(it.id).atZone(ZoneId.systemDefault()).toLocalTime() }, { it.id }) { a ->
+            items(alarms.sortedBy { times.getValue(it.id).atZone(ZoneId.systemDefault()).toLocalTime() }, { it.id }) { a ->
                 AlarmCard(a, times.getValue(a.id), { onOpen(a) }) { on -> s.save(a.copy(on = on)) }
             }
         }

@@ -84,6 +84,9 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back none
           disable-animations: false
           script: bash .github/phone-test.sh
+      - name: Screens
+        if: always()
+        run: pip install -q --break-system-packages pillow && python3 .github/screens-to-log.py
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: "phone-${{ matrix.api }}", path: out }
