@@ -16,7 +16,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      # Not actions/checkout: this repository uses SHA-256 ids, which v4 cannot fetch.
+      - name: Get the code
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          AUTH="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c http.extraheader="$AUTH" clone -q --no-checkout --depth 1 "https://github.com/$GITHUB_REPOSITORY" .
+          git -c http.extraheader="$AUTH" fetch -q --depth 1 origin "$GITHUB_SHA"
+          git checkout -q "$GITHUB_SHA"
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
@@ -48,7 +56,15 @@ jobs:
       matrix:
         api: [29, 34]
     steps:
-      - uses: actions/checkout@v4
+      # Not actions/checkout: this repository uses SHA-256 ids, which v4 cannot fetch.
+      - name: Get the code
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          AUTH="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c http.extraheader="$AUTH" clone -q --no-checkout --depth 1 "https://github.com/$GITHUB_REPOSITORY" .
+          git -c http.extraheader="$AUTH" fetch -q --depth 1 origin "$GITHUB_SHA"
+          git checkout -q "$GITHUB_SHA"
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
