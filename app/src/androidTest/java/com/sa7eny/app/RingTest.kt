@@ -38,6 +38,13 @@ class RingTest {
     private fun open() { c.startActivity(Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)); tapReady("منبهاتي", "My alarms") }
     private fun tapReady(vararg any: String) = assertTrue("none of ${any.toList()}", waitFor(15_000) { any.any { d.hasObject(By.text(it)) } })
     private fun tap(text: String) { val o = d.wait(Until.findObject(By.text(text)), 8000); assertNotNull("no '$text'", o); o.click() }
+    private fun find(by: androidx.test.uiautomator.BySelector) = d.wait(Until.findObject(by), 8000).also { assertNotNull("no $by", it) }
+    /** A number key, not the same number already typed above the keys. */
+    private fun key(text: String) {
+        assertTrue("no key $text", d.wait(Until.hasObject(By.text(text)), 8000))
+        d.findObjects(By.text(text)).maxBy { it.visibleBounds.top }.click()
+        d.waitForIdle(500)
+    }
     private fun waitFor(ms: Long, ok: () -> Boolean): Boolean {
         val end = System.currentTimeMillis() + ms
         while (System.currentTimeMillis() < end) { if (runCatching(ok).getOrDefault(false)) return true; Thread.sleep(200) }
@@ -55,8 +62,8 @@ class RingTest {
                     val q = digits(d.wait(Until.findObject(By.textContains(" = ")), 5000).text).substringBefore(" =").split(" ")
                     fun op(a: Int, o: String, b: Int) = when (o) { "+" -> a + b; "−" -> a - b; "×" -> a * b; else -> a / b }
                     var v = op(q[0].toInt(), q[1], q[2].toInt()); if (q.size > 3) v = op(v, q[3], q[4].toInt())
-                    if (n == 0) { tap(tr.digits(1)); tap(tr("تأكيد", "Enter")); assertTrue(d.wait(Until.hasObject(By.text(tr("مش صح، جرّب تاني", "Not right, try again"))), 4000)); assertNotNull(store.ringing) }
-                    v.toString().forEach { tap(tr.digits(it)) }
+                    if (n == 0) { key(tr.digits(1)); tap(tr("تأكيد", "Enter")); assertTrue(d.wait(Until.hasObject(By.text(tr("مش صح، جرّب تاني", "Not right, try again"))), 4000)); assertNotNull(store.ringing) }
+                    v.toString().forEach { key(tr.digits(it)) }
                     if (n == 0) shot("$shotName-math")
                     tap(tr("تأكيد", "Enter"))
                 }
@@ -75,7 +82,7 @@ class RingTest {
                     if (n == 0) shot("$shotName-order")
                     val nums = d.findObjects(By.clickable(true)).mapNotNull { o -> (o.text ?: o.children.firstOrNull()?.text)?.let(::digits)?.toIntOrNull() }.sorted()
                     assertTrue(nums.size >= 6)
-                    nums.forEach { tap(tr.digits(it)) }
+                    nums.forEach { key(tr.digits(it)) }
                 }
             }
         }
@@ -101,15 +108,15 @@ class RingTest {
             Alarm(store.newId(), "قيلولة", hour = 13, minute = 15, days = setOf(5), level = 0),
         ).forEach { Scheduler.save(c, it) }
         open(); shot("03-home")
-        d.findObject(By.textStartsWith("الشغل")).click(); shot("04-edit")
+        find(By.textStartsWith("الشغل")).click(); shot("04-edit")
         tap("غيّر"); shot("05-tones"); tap("تمام"); tap("إلغاء")
-        d.findObject(By.textStartsWith("الفجر")).click()
+        find(By.textStartsWith("الفجر")).click()
         d.wait(Until.findObject(By.textContains("غيّر المكان")), 5000).click(); shot("06-place"); tap("تمام"); tap("إلغاء")
-        d.findObject(By.desc("الإعدادات")).click(); shot("07-settings"); tap("تمام")
-        d.findObject(By.desc("الوضع الغامق")).click(); shot("08-home-dark")
-        d.findObject(By.textStartsWith("الفجر")).click(); shot("09-fajr-dark"); tap("إلغاء")
+        find(By.desc("الإعدادات")).click(); shot("07-settings"); tap("تمام")
+        find(By.desc("الوضع الغامق")).click(); shot("08-home-dark")
+        find(By.textStartsWith("الفجر")).click(); shot("09-fajr-dark"); tap("إلغاء")
         store.arabic = false; open(); shot("10-home-en")
-        d.findObject(By.textStartsWith("الشغل")).click(); shot("11-edit-en")
+        find(By.textStartsWith("الشغل")).click(); shot("11-edit-en")
         store.arabic = true; store.theme = "light"
         store.alarms.forEach { Scheduler.delete(c, it) }
     }
