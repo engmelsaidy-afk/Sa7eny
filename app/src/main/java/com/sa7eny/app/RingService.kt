@@ -71,8 +71,8 @@ class RingService : Service() {
 
     override fun onStartCommand(i: Intent?, flags: Int, startId: Int): Int {
         val r = store.ringing
-        if (i?.hasExtra(ON_SCREEN) == true) onScreen = i.getBooleanExtra(ON_SCREEN, false)
         if (r != playing) onScreen = false
+        if (i?.hasExtra(ON_SCREEN) == true) onScreen = i.getBooleanExtra(ON_SCREEN, false)
         val type = if (android.os.Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0
         runCatching { ServiceCompat.startForeground(this, NOTE_ID, notification(r), type) }
             .onFailure { Log.e("Sa7eny", "startForeground", it) }

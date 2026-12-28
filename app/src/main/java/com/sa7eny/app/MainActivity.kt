@@ -162,7 +162,6 @@ class MainActivity : ComponentActivity() {
         state.reload()
         val r = state.store.ringing
         if (r != null && System.currentTimeMillis() - r.since < RingService.MAX_MS) {
-            runCatching { ContextCompat.startForegroundService(this, Intent(this, RingService::class.java)) }
             startActivity(Intent(this, RingActivity::class.java))
         }
     }

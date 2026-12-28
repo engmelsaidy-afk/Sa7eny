@@ -276,6 +276,7 @@ private fun ColumnScope.MemoryPuzzle(r: MemoryRound, at: Int, onSolved: () -> Un
             if (show) tr("احفظ أماكن\nالمربعات المنورة", "Remember the\nlit squares") else tr("دوس على المربعات\nاللي كانت منورة", "Tap the squares\nthat were lit"),
             20.sp, weight = FontWeight.Bold, color = Navy, align = TextAlign.Center,
         )
+        Spacer(Modifier.height(8.dp))
         Note(if (wrong) tr("مش ده، احفظ تاني", "Not that one, look again") else tr("${tr.digits(found.size)} من ${tr.digits(r.cells.size)}", "${found.size} of ${r.cells.size}"))
     }
     Panel {
@@ -309,6 +310,7 @@ private fun ColumnScope.OrderPuzzle(r: OrderRound, at: Int, onSolved: () -> Unit
     var wrong by remember { mutableStateOf(false) }
     SunArea(at) {
         T(tr("دوس على الأرقام\nمن الصغير للكبير", "Tap the numbers\nsmallest to largest"), 20.sp, weight = FontWeight.Bold, color = Navy, align = TextAlign.Center)
+        Spacer(Modifier.height(8.dp))
         Note(if (wrong) tr("غلط، ابدأ من الأول", "Wrong, start over") else tr("${tr.digits(count)} من ${tr.digits(sorted.size)}", "$count of ${sorted.size}"))
     }
     Panel {
