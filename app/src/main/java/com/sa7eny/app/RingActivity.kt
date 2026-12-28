@@ -156,7 +156,7 @@ private fun PuzzleScreen(p: Puzzle, onSolved: () -> Unit) {
     val at = if (p.rounds.size == 2 && step == 1) 2 else step
     val bg by animateColorAsState(skies[at].first, tween(600), label = "sky")
     val fg = skies[at].second
-    val next = { if (step + 1 < p.rounds.size) step++ else onSolved() }
+    val next: () -> Unit = { if (step + 1 < p.rounds.size) step += 1 else onSolved() }
 
     Column(Modifier.fillMaxSize().background(bg).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp), Arrangement.SpaceBetween) {
