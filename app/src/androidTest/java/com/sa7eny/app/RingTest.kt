@@ -32,6 +32,10 @@ class RingTest {
         d.executeShellCommand("pm grant ${c.packageName} android.permission.POST_NOTIFICATIONS")
         d.executeShellCommand("dumpsys deviceidle whitelist +${c.packageName}")
         d.wakeUp(); d.executeShellCommand("wm dismiss-keyguard")
+        // A failed test must not leave its ring behind for the next one.
+        RingService.finish(c); store.recheck = null
+        store.alarms.forEach { Scheduler.delete(c, it) }
+        d.pressHome()
     }
 
     private fun shot(name: String) { d.waitForIdle(1500); Thread.sleep(900); File(c.getExternalFilesDir(null), "$name.png").let { d.takeScreenshot(it) } }
@@ -74,7 +78,12 @@ class RingTest {
                     assertTrue(d.wait(Until.hasObject(By.textContains(tr("اللي كانت", "that were"))), 8000))
                     tap(tr("اعرضها تاني", "Show again"))
                     var cells = emptyList<String>()
-                    assertTrue(waitFor(4000) { cells = d.findObjects(By.descContains(lit)).map { it.contentDescription.removeSuffix(lit) }; cells.size >= 3 })
+                    val total = store.alarm(store.ringing!!.id)!!.level.let { if (store.ringing!!.isRecheck) 3 else listOf(3, 5, 6)[it] }
+                    assertTrue(waitFor(6000) {
+                        cells = d.findObjects(By.descContains(lit)).map { it.contentDescription.removeSuffix(lit) }
+                        if (cells.isEmpty() && d.hasObject(By.textContains(tr("اللي كانت", "that were")))) tap(tr("اعرضها تاني", "Show again"))
+                        cells.size == total
+                    })
                     assertTrue(d.wait(Until.hasObject(By.textContains(tr("اللي كانت", "that were"))), 8000))
                     cells.forEach { d.wait(Until.findObject(By.desc(it)), 4000).click() }
                 }
