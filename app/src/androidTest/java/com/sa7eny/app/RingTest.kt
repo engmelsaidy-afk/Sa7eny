@@ -34,7 +34,7 @@ class RingTest {
         d.wakeUp(); d.executeShellCommand("wm dismiss-keyguard")
     }
 
-    private fun shot(name: String) { d.waitForIdle(1500); File(c.getExternalFilesDir(null), "$name.png").let { d.takeScreenshot(it) } }
+    private fun shot(name: String) { d.waitForIdle(1500); Thread.sleep(900); File(c.getExternalFilesDir(null), "$name.png").let { d.takeScreenshot(it) } }
     private fun open() { c.startActivity(Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)); tapReady("منبهاتي", "My alarms") }
     private fun tapReady(vararg any: String) = assertTrue("none of ${any.toList()}", waitFor(15_000) { any.any { d.hasObject(By.text(it)) } })
     private fun tap(text: String) { val o = d.wait(Until.findObject(By.text(text)), 8000); assertNotNull("no '$text'", o); o.click() }
@@ -126,6 +126,7 @@ class RingTest {
         assertRinging()
         assertEquals("on time", t.minute, LocalDateTime.now().minute)
         shot("20-ringing")
+        assertFalse("the notification does not cover the screen", d.hasObject(By.text("افتح وحل اللغز عشان الصوت يقف")))
 
         audio.setStreamVolume(AudioManager.STREAM_ALARM, 1, 0)
         assertTrue("volume goes back up", waitFor(3000) { audio.getStreamVolume(AudioManager.STREAM_ALARM) == audio.getStreamMaxVolume(AudioManager.STREAM_ALARM) })

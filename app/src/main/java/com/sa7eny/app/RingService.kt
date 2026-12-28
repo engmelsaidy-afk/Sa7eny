@@ -58,6 +58,8 @@ class RingService : Service() {
     private var wake: PowerManager.WakeLock? = null
     private var focus: AudioFocusRequest? = null
     private var playing: Ringing? = null
+    /** The ring screen is showing, so the notification must not cover it. */
+    private var onScreen = false
     private lateinit var store: Store
 
     override fun onBind(i: Intent?): IBinder? = null
@@ -69,6 +71,8 @@ class RingService : Service() {
 
     override fun onStartCommand(i: Intent?, flags: Int, startId: Int): Int {
         val r = store.ringing
+        if (i?.hasExtra(ON_SCREEN) == true) onScreen = i.getBooleanExtra(ON_SCREEN, false)
+        if (r != playing) onScreen = false
         val type = if (android.os.Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0
         runCatching { ServiceCompat.startForeground(this, NOTE_ID, notification(r), type) }
             .onFailure { Log.e("Sa7eny", "startForeground", it) }
@@ -156,11 +160,14 @@ class RingService : Service() {
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             },
         )
+        getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(QUIET, tr("المنبه وهو مفتوح", "Alarm while open"), NotificationManager.IMPORTANCE_LOW),
+        )
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         val open = PendingIntent.getActivity(this, 1, Intent(this, RingActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), flags)
         // Newer Android versions let the notification be swiped away: put it straight back.
         val again = PendingIntent.getForegroundService(this, 2, Intent(this, RingService::class.java), flags)
-        return NotificationCompat.Builder(this, CHANNEL)
+        return NotificationCompat.Builder(this, if (onScreen) QUIET else CHANNEL)
             .setSmallIcon(R.drawable.ic_alarm)
             .setContentTitle(r?.let { tr.ringName(it, store.alarm(it.id)) } ?: tr("المنبه", "Alarm"))
             .setContentText(tr("افتح وحل اللغز عشان الصوت يقف", "Open and solve the puzzle to stop the sound"))
@@ -169,13 +176,16 @@ class RingService : Service() {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setOngoing(true).setAutoCancel(false)
-            .setContentIntent(open).setDeleteIntent(again).setFullScreenIntent(open, true)
+            .setContentIntent(open).setDeleteIntent(again)
+            .apply { if (!onScreen) setFullScreenIntent(open, true) }
             .build()
     }
 
     companion object {
         const val MAX_MS = 60 * 60_000L
         private const val CHANNEL = "ring"
+        private const val QUIET = "ring_open"
+        const val ON_SCREEN = "onScreen"
         private const val NOTE_ID = 1
 
         /** The puzzle is solved. Returns when the second ring comes, or null when there is none. */

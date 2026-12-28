@@ -144,6 +144,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         state = AppState(applicationContext)
         setContent {
             val dark = when (state.theme) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }

@@ -1,5 +1,6 @@
 package com.sa7eny.app
 
+import android.app.Activity
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -41,6 +42,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -52,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -63,9 +66,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.ZoneId
+
+/** Dark or light status and navigation icons, to suit what is behind them. */
+@Composable
+private fun Bars(darkTop: Boolean, darkBottom: Boolean) {
+    val w = (LocalContext.current as Activity).window
+    SideEffect {
+        WindowCompat.getInsetsController(w, w.decorView).run { isAppearanceLightStatusBars = darkTop; isAppearanceLightNavigationBars = darkBottom }
+    }
+}
 
 /** Shown over the lock screen while ringing. Only a solved puzzle closes it. */
 class RingActivity : ComponentActivity() {
@@ -77,6 +90,7 @@ class RingActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true) }
         else @Suppress("DEPRECATION") window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -98,11 +112,20 @@ class RingActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); refresh() }
     override fun onResume() { super.onResume(); refresh() }
 
+    override fun onStop() {
+        super.onStop()
+        if (Store(this).ringing != null) tellService(false)
+    }
+
+    private fun tellService(onScreen: Boolean) = runCatching {
+        ContextCompat.startForegroundService(this, Intent(this, RingService::class.java).putExtra(RingService.ON_SCREEN, onScreen))
+    }
+
     private fun refresh() {
         val now = Store(this).ringing
         if (now != null) {
             ringing = now; done = null
-            runCatching { ContextCompat.startForegroundService(this, Intent(this, RingService::class.java)) }
+            tellService(true)
         } else if (done == null) finish()
     }
 }
@@ -127,6 +150,7 @@ private fun RingScreen(r: Ringing, name: String, onStart: () -> Unit) {
     val t = now.atZone(ZoneId.systemDefault())
     val wave by rememberInfiniteTransition("wave").animateFloat(0f, 1f, infiniteRepeatable(tween(1800, easing = LinearEasing)), "wave")
 
+    Bars(darkTop = false, darkBottom = true)
     Box(Modifier.fillMaxSize().background(Night)) {
         Canvas(Modifier.fillMaxSize()) {
             val sun = size.width * .44f
@@ -158,6 +182,7 @@ private fun PuzzleScreen(p: Puzzle, onSolved: () -> Unit) {
     val fg = skies[at].second
     val next: () -> Unit = { if (step + 1 < p.rounds.size) step += 1 else onSolved() }
 
+    Bars(darkTop = fg == Navy, darkBottom = !LocalPalette.current.dark)
     Column(Modifier.fillMaxSize().background(bg).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp), Arrangement.SpaceBetween) {
             T(tr("لغز ${tr.digits(step + 1)} من ${tr.digits(p.rounds.size)}", "Puzzle ${step + 1} of ${p.rounds.size}"), 16.sp, weight = FontWeight.Bold, color = fg)
@@ -179,7 +204,7 @@ private fun ColumnScope.SunArea(at: Int, content: @Composable ColumnScope.() -> 
     val rise by animateDpAsState((14 - at * 12).dp, tween(600), label = "rise")
     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
         Column(
-            Modifier.offset(y = rise).size(min(290.dp, min(maxHeight - 20.dp, maxWidth - 40.dp))).clip(CircleShape).background(Sun),
+            Modifier.offset(y = rise).size(min(290.dp, min(maxHeight - 48.dp, maxWidth - 40.dp))).clip(CircleShape).background(Sun),
             Arrangement.Center, Alignment.CenterHorizontally, content,
         )
     }
@@ -308,6 +333,7 @@ private fun ColumnScope.OrderPuzzle(r: OrderRound, at: Int, onSolved: () -> Unit
 private fun DoneScreen(again: Long?, onClose: () -> Unit) {
     val tr = LocalTr.current
     val hour = Instant.now().atZone(ZoneId.systemDefault()).hour
+    Bars(darkTop = true, darkBottom = true)
     Column(Modifier.fillMaxSize().background(Day).statusBarsPadding().navigationBarsPadding().padding(24.dp)) {
         Spacer(Modifier.weight(.25f))
         Box(Modifier.size(200.dp).align(Alignment.CenterHorizontally).clip(CircleShape).background(Sun))

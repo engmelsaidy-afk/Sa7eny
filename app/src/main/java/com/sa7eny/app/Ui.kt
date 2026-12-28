@@ -138,13 +138,14 @@ fun RoundText(text: String, label: String, bg: Color = LocalPalette.current.surf
         Alignment.Center,
     ) { T(text, 22.sp, weight = FontWeight.Bold, color = fg) }
 
-/** − value + */
+/** Less and more around a value: − on the left and + on the right, in both languages. */
 @Composable
 fun Stepper(text: String, width: Dp, less: String, more: String, bg: Color = LocalPalette.current.surface, fg: Color = LocalPalette.current.ink, onStep: (Int) -> Unit) =
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        RoundText("+", more, bg, fg) { onStep(1) }
+        val plus = LocalTr.current.arabic // the first child is on the right in Arabic
+        RoundText(if (plus) "+" else "−", if (plus) more else less, bg, fg) { onStep(if (plus) 1 else -1) }
         T(text, 16.sp, Modifier.widthIn(min = width), FontWeight.Bold, align = TextAlign.Center)
-        RoundText("−", less, bg, fg) { onStep(-1) }
+        RoundText(if (plus) "−" else "+", if (plus) less else more, bg, fg) { onStep(if (plus) -1 else 1) }
     }
 
 @Composable

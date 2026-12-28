@@ -1,2 +1,22 @@
-# Sa7eny
-App to wakeup me 
+# صحّيني · Sa7eny
+
+App to wake me up: منبه أندرويد مايقفش غير لما تحل لغز.
+
+- منبهات بساعة محددة أو قبل الفجر بأي عدد دقايق، لأيام معينة أو كل يوم أو مرة واحدة.
+- الفجر محسوب على الموبايل بطريقة الهيئة المصرية العامة للمساحة (١٩٫٥ درجة)، من غير إنترنت.
+- ٣ أنواع ألغاز (حساب، ذاكرة، ترتيب أرقام) بـ ٣ مستويات، والنوع بيتغير كل مرة.
+- رنة تانية بعد الحل بمدة تختارها، مرة واحدة وبلغز بسيط.
+- الصوت على أعلى حد حتى لو الموبايل صامت، بنغمات جاهزة أو من ملفاتك.
+- عربي وإنجليزي، فاتح وغامق. أندرويد ٨ أو أحدث.
+
+## التنزيل
+
+من صفحة [Releases](../../releases/latest) نزّل `Sa7eny.apk` وافتحه على الموبايل.
+
+## Development
+
+Kotlin and Jetpack Compose. Every push runs `.github/workflows/build.yml`: unit tests, the APK, and a test that rings a real alarm on a locked emulator and solves the puzzle. A push to `main` also publishes the APK as a release.
+
+The `SIGNING_KEY` repository secret holds the signing keystore (base64 PKCS12). Without it the APK gets a temporary signature and will not install over an earlier version.
+
+Font: [Alexandria](https://fonts.google.com/specimen/Alexandria), SIL Open Font License (`licenses/`). The alarm tones were generated for this app.
