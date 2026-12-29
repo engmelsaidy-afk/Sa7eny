@@ -42,7 +42,14 @@ class RingTest {
     private fun open() { c.startActivity(Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)); tapReady("منبهاتي", "My alarms") }
     private fun tapReady(vararg any: String) = assertTrue("none of ${any.toList()}", waitFor(15_000) { any.any { d.hasObject(By.text(it)) } })
     private fun tap(text: String) { val o = d.wait(Until.findObject(By.text(text)), 8000); assertNotNull("no '$text'", o); o.click() }
-    private fun up() { d.swipe(d.displayWidth / 2, d.displayHeight * 7 / 10, d.displayWidth / 2, d.displayHeight * 3 / 10, 30); d.waitForIdle(); Thread.sleep(500) }
+    /** Scrolls the page in small steps until [text] is fully in view. */
+    private fun scrollTo(text: String) {
+        val bottom = d.displayHeight * 8 / 10
+        repeat(12) {
+            if (d.findObject(By.text(text))?.visibleBounds?.let { it.height() > 20 && it.bottom < bottom } == true) return
+            d.swipe(d.displayWidth / 2, d.displayHeight * 7 / 10, d.displayWidth / 2, d.displayHeight * 5 / 10, 40); d.waitForIdle(); Thread.sleep(400)
+        }
+    }
     private fun find(by: androidx.test.uiautomator.BySelector) = d.wait(Until.findObject(by), 8000).also { assertNotNull("no $by", it) }
     /** A number key, not the same number already typed above the keys. */
     private fun key(text: String) {
@@ -158,12 +165,12 @@ class RingTest {
         listOf("٥", "٤", "٥").forEach(::key); shot("04-pad"); tap("ص"); tap("تمام")
         assertTrue("pad closed", waitFor(5000) { !d.hasObject(By.text("مسح")) })
         shot("04-typed")
-        up()
+        scrollTo("النغمة")
         shot("05-sound")
         tap("النغمة"); shot("05-tones"); tap("تمام")
-        up()
+        scrollTo("أول دقيقة")
         tap("أول دقيقة"); shot("05-gentle"); tap("موج البحر"); tap("تمام")
-        up()
+        scrollTo("اسمع المراحل كلها في نص دقيقة")
         audio.setStreamVolume(AudioManager.STREAM_ALARM, 3, 0)
         tap("اسمع المراحل كلها في نص دقيقة")
         assertTrue("preview reaches the full volume", waitFor(45_000) { volume() == max })
