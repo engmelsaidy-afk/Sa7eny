@@ -57,7 +57,7 @@ class RingTest {
     private fun digits(s: String) = s.map { if (it in '٠'..'٩') '0' + (it - '٠') else it }.joinToString("")
 
     /** Reads the puzzle on screen and solves every round through the screen. */
-    private fun solve(rounds: Int, shotName: String) {
+    private fun solve(rounds: Int, shotName: String, ringing: Boolean = true) {
         val tr = Tr(store.arabic)
         repeat(rounds) { n ->
             assertTrue("round ${n + 1}", d.wait(Until.hasObject(By.text(tr("لغز ${tr.digits(n + 1)} من ${tr.digits(rounds)}", "Puzzle ${n + 1} of $rounds"))), 10_000))
@@ -66,26 +66,32 @@ class RingTest {
                     val q = digits(d.wait(Until.findObject(By.textContains(" = ")), 5000).text).substringBefore(" =").split(" ")
                     fun op(a: Int, o: String, b: Int) = when (o) { "+" -> a + b; "−" -> a - b; "×" -> a * b; else -> a / b }
                     var v = op(q[0].toInt(), q[1], q[2].toInt()); if (q.size > 3) v = op(v, q[3], q[4].toInt())
-                    if (n == 0) { key(tr.digits(1)); tap(tr("تأكيد", "Enter")); assertTrue(d.wait(Until.hasObject(By.text(tr("مش صح، جرّب تاني", "Not right, try again"))), 4000)); assertNotNull(store.ringing) }
+                    if (n == 0) { key(tr.digits(1)); tap(tr("تأكيد", "Enter")); assertTrue(d.wait(Until.hasObject(By.text(tr("مش صح، جرّب تاني", "Not right, try again"))), 4000)); if (ringing) assertNotNull(store.ringing) }
                     v.toString().forEach { key(tr.digits(it)) }
                     if (n == 0) shot("$shotName-math")
                     tap(tr("تأكيد", "Enter"))
                 }
                 "MEMORY" -> {
                     val lit = tr(" منور", " lit")
+                    val ready = tr("حفظتها", "Got it")
+                    assertTrue(d.wait(Until.hasObject(By.text(ready)), 8000))
                     if (n == 0) shot("$shotName-memory")
-                    // The pattern may already be hidden: ask to see it again, then read it while it is lit.
-                    assertTrue(d.wait(Until.hasObject(By.textContains(tr("اللي كانت", "that were"))), 8000))
-                    tap(tr("اعرضها تاني", "Show again"))
+                    fun lit() = d.findObjects(By.descContains(lit)).map { it.contentDescription.removeSuffix(lit) }
                     var cells = emptyList<String>()
-                    val total = store.alarm(store.ringing!!.id)!!.level.let { if (store.ringing!!.isRecheck) 3 else listOf(3, 5, 6)[it] }
-                    assertTrue(waitFor(6000) {
-                        cells = d.findObjects(By.descContains(lit)).map { it.contentDescription.removeSuffix(lit) }
-                        if (cells.isEmpty() && d.hasObject(By.textContains(tr("اللي كانت", "that were")))) tap(tr("اعرضها تاني", "Show again"))
-                        cells.size == total
-                    })
-                    assertTrue(d.wait(Until.hasObject(By.textContains(tr("اللي كانت", "that were"))), 8000))
-                    cells.forEach { d.wait(Until.findObject(By.desc(it)), 4000).click() }
+                    assertTrue(waitFor(6000) { val a = lit(); Thread.sleep(300); cells = lit(); a == cells && cells.size >= 3 })
+                    find(By.desc(cells[0] + lit)).click() // a tap while they are lit explains, and breaks nothing
+                    assertTrue(d.wait(Until.hasObject(By.textContains(tr("احفظها ودوس", "Learn them"))), 4000))
+                    tap(ready)
+                    if (n == 0) {
+                        val total = if (cells.size == 3) 9 else 16
+                        val bad = (1..total).map { tr("مربع ", "Square ") + tr.digits(it) }.filter { it !in cells }
+                        find(By.desc(cells[0])).click(); find(By.desc(bad[0])).click()
+                        assertTrue("one slip keeps what was found", d.wait(Until.hasObject(By.desc(cells[0] + lit)), 4000))
+                        shot("$shotName-memory-slip")
+                        find(By.desc(bad[1])).click()
+                        tap(ready)
+                    }
+                    cells.forEach { find(By.desc(it)).click() }
                 }
                 else -> {
                     if (n == 0) shot("$shotName-order")
@@ -101,7 +107,31 @@ class RingTest {
         assertTrue("rings", waitFor(90_000) { store.ringing != null })
         assertTrue("ring screen opens by itself", d.wait(Until.hasObject(By.text(Tr(store.arabic)("ابدأ اللغز", "Start puzzle"))), 20_000))
         assertTrue("alarm stream plays", waitFor(5000) { audio.activePlaybackConfigurations.any { it.audioAttributes.usage == android.media.AudioAttributes.USAGE_ALARM } })
-        assertEquals("full volume", audio.getStreamMaxVolume(AudioManager.STREAM_ALARM), audio.getStreamVolume(AudioManager.STREAM_ALARM))
+        assertTrue("starts bearable", waitFor(3000) { volume() == first })
+    }
+
+    private val first = Loudness.split(40, audio.getStreamMaxVolume(AudioManager.STREAM_ALARM)).first
+    private fun volume() = audio.getStreamVolume(AudioManager.STREAM_ALARM)
+
+    /** Test mode: every puzzle in silence, then a ring that can be turned down and stopped. */
+    @Test fun d_testMode() {
+        store.arabic = true; store.theme = "light"; store.test = TestSetup()
+        audio.setStreamVolume(AudioManager.STREAM_ALARM, 5, 0)
+        open(); tap("اختبار"); shot("50-test-mode")
+        listOf("حساب", "مربعات", "ترتيب").forEachIndexed { i, kind ->
+            tap(kind); tap("جرّب اللغز من غير صوت"); solve(1, "5${i + 1}-practice", ringing = false)
+            assertTrue("back in test mode", d.wait(Until.hasObject(By.text("وضع الاختبار")), 8000))
+            assertNull(store.ringing)
+        }
+        tap("مربعات"); tap("جرّب اللغز من غير صوت"); tap("حفظتها"); tap("وريني الحل"); shot("54-answer"); tap("وقف")
+        store.test = store.test.copy(volume = 0)
+        Scheduler.trialNow(c)
+        assertTrue(waitFor(10_000) { d.hasObject(By.text("وقف الاختبار")) && volume() == 1 })
+        shot("55-test-ring")
+        store.test = store.test.copy(volume = 100)
+        assertTrue("volume follows", waitFor(4000) { volume() == audio.getStreamMaxVolume(AudioManager.STREAM_ALARM) })
+        tap("وقف الاختبار")
+        assertTrue("volume is restored", waitFor(5000) { store.ringing == null && volume() == 5 })
     }
 
     /** Every screen, in both looks and languages. */
@@ -145,7 +175,12 @@ class RingTest {
         assertFalse("the notification does not cover the screen", d.hasObject(By.text("افتح وحل اللغز عشان الصوت يقف")))
 
         audio.setStreamVolume(AudioManager.STREAM_ALARM, 1, 0)
-        assertTrue("volume goes back up", waitFor(3000) { audio.getStreamVolume(AudioManager.STREAM_ALARM) == audio.getStreamMaxVolume(AudioManager.STREAM_ALARM) })
+        assertTrue("volume goes back up", waitFor(3000) { volume() >= first })
+        val since = store.ringing!!.since
+        val seen = linkedSetOf<Int>()
+        assertTrue("full volume in the end", waitFor(170_000) { seen += volume(); volume() == audio.getStreamMaxVolume(AudioManager.STREAM_ALARM) })
+        assertTrue("not before two minutes", System.currentTimeMillis() - since > 115_000)
+        assertTrue("in steps: $seen", seen.size >= 4)
         d.pressBack(); d.pressBack()
         assertTrue("back does not close it", d.hasObject(By.text("ابدأ اللغز")))
 

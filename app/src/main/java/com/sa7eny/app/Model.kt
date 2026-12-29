@@ -71,7 +71,8 @@ data class Place(val city: Int, val lat: Double, val lng: Double, val adjust: In
 /** What is ringing now. Saved, so a killed app or a restarted phone goes on ringing. */
 data class Ringing(val id: Int, val kind: String, val since: Long) {
     val isRecheck get() = kind == RECHECK
-    val isTrial get() = kind == TRIAL
+    /** Started from test mode; its second ring counts too. */
+    val isTest get() = id == TRIAL_ID
 
     companion object {
         const val MAIN = "main"
@@ -81,6 +82,17 @@ data class Ringing(val id: Int, val kind: String, val since: Long) {
 }
 
 const val TRIAL_ID = -1
+
+/** Choices made in test mode. They never touch a real alarm. */
+data class TestSetup(
+    /** 0 to 100, or [REAL] for the volume of a real alarm. */
+    val volume: Int = 20,
+    /** A [PuzzleKind] name, or empty for a random one. */
+    val kind: String = "",
+    val alarm: Alarm = Alarm(TRIAL_ID, "", level = 0, again = false),
+) {
+    companion object { const val REAL = -1 }
+}
 
 /** Everything the app saves. Uses device protected storage, readable before the first unlock. */
 class Store(context: Context) {
@@ -98,7 +110,7 @@ class Store(context: Context) {
         set(v) = put { putString("alarms", JSONArray(v.map { it.toJson() }).toString()) }
 
     fun alarm(id: Int): Alarm? =
-        if (id == TRIAL_ID) Alarm(TRIAL_ID, "", level = 0, again = false) else alarms.find { it.id == id }
+        if (id == TRIAL_ID) test.alarm else alarms.find { it.id == id }
 
     fun update(a: Alarm) { alarms = alarms.map { if (it.id == a.id) a else it } }
 
@@ -142,6 +154,17 @@ class Store(context: Context) {
     var savedVolume: Int
         get() = p.getInt("savedVolume", -1)
         set(v) = put { putInt("savedVolume", v) }
+
+    /** Volume a ring starts at, in percent. */
+    var startVolume: Int
+        get() = p.getInt("startVolume", 40)
+        set(v) = put { putInt("startVolume", v) }
+
+    var test: TestSetup
+        get() = runCatching {
+            TestSetup(p.getInt("testVolume", 20), p.getString("testKind", "")!!, Alarm.fromJson(JSONObject(p.getString("testAlarm", null)!!)))
+        }.getOrDefault(TestSetup())
+        set(v) = put { putInt("testVolume", v.volume); putString("testKind", v.kind); putString("testAlarm", v.alarm.toJson().toString()) }
 
     var lastPuzzle: String
         get() = p.getString("lastPuzzle", "")!!

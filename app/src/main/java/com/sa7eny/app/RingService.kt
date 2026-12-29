@@ -90,10 +90,10 @@ class RingService : Service() {
         if (store.savedVolume < 0) store.savedVolume = audio.getStreamVolume(AudioManager.STREAM_ALARM)
         focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
             .setAudioAttributes(ALARM_AUDIO).build().also { runCatching { audio.requestAudioFocus(it) } }
-        loud(audio)
         play(r)
+        setLoudness(r, audio)
         @Suppress("DEPRECATION")
-        runCatching {
+        if (!r.isTest || store.test.volume == TestSetup.REAL) runCatching {
             (getSystemService(Context.VIBRATOR_SERVICE) as Vibrator)
                 .vibrate(VibrationEffect.createWaveform(longArrayOf(0, 700, 300), 0), ALARM_AUDIO)
         }
@@ -102,28 +102,35 @@ class RingService : Service() {
 
     private fun play(r: Ringing) {
         runCatching {
-            player = tonePlayer(this, store, store.alarm(r.id)?.tone ?: "bell").apply { start() }
-            // Lifts quiet files; the built-in tones are already at full scale.
-            enhancer = runCatching { LoudnessEnhancer(player!!.audioSessionId).apply { setTargetGain(900); enabled = true } }.getOrNull()
+            player = tonePlayer(this, store, store.alarm(r.id)?.tone ?: "bell").apply { setVolume(0f, 0f); start() }
+            // Lifts quiet files once the ring is at full volume.
+            enhancer = runCatching { LoudnessEnhancer(player!!.audioSessionId).apply { setTargetGain(900); enabled = false } }.getOrNull()
         }.onFailure { Log.e("Sa7eny", "play", it) }
     }
 
-    private fun loud(audio: AudioManager) = runCatching {
-        val max = audio.getStreamMaxVolume(AudioManager.STREAM_ALARM)
-        if (audio.getStreamVolume(AudioManager.STREAM_ALARM) < max) audio.setStreamVolume(AudioManager.STREAM_ALARM, max, 0)
+    private fun setLoudness(r: Ringing, audio: AudioManager) {
+        val test = if (r.isTest) store.test.volume else TestSetup.REAL
+        val percent = if (test == TestSetup.REAL) Loudness.percent(System.currentTimeMillis() - r.since, store.startVolume) else test
+        val (step, player1) = Loudness.split(percent, audio.getStreamMaxVolume(AudioManager.STREAM_ALARM))
+        val now = audio.getStreamVolume(AudioManager.STREAM_ALARM)
+        // A real alarm may be turned up by hand, never down. A test stays exactly where it was set.
+        if (now < step || (now > step && test != TestSetup.REAL)) runCatching { audio.setStreamVolume(AudioManager.STREAM_ALARM, step, 0) }
+        // Not loudly into the ear of someone on a call.
+        val call = audio.mode == AudioManager.MODE_IN_CALL || audio.mode == AudioManager.MODE_IN_COMMUNICATION
+        val v = if (call) minOf(player1, 0.08f) else player1
+        runCatching { player?.setVolume(v, v) }
+        runCatching { enhancer?.let { if (it.enabled != (percent >= 100)) it.enabled = percent >= 100 } }
     }
 
-    /** Keeps the volume up when someone presses the volume key, and restarts a player that stopped. */
+    /** Raises the volume as time passes, brings it back when someone turns it down, and restarts a player that stopped. */
     private val tick = object : Runnable {
         override fun run() {
             val r = playing ?: return
             if (System.currentTimeMillis() - r.since > MAX_MS) { finish(this@RingService); return }
             val audio = getSystemService(AudioManager::class.java)
-            loud(audio)
-            // Not at full volume into the ear of someone on a call.
-            val v = if (audio.mode == AudioManager.MODE_IN_CALL || audio.mode == AudioManager.MODE_IN_COMMUNICATION) 0.08f else 1f
-            val ok = runCatching { player!!.setVolume(v, v); player!!.isPlaying }.getOrDefault(false)
+            val ok = runCatching { player!!.isPlaying }.getOrDefault(false)
             if (!ok) { releasePlayer(); play(r) }
+            setLoudness(r, audio)
             handler.postDelayed(this, 500)
         }
     }
@@ -182,6 +189,8 @@ class RingService : Service() {
     }
 
     companion object {
+        /** Test mode does not wait minutes for the second ring. */
+        const val TEST_AGAIN_MS = 20_000L
         const val MAX_MS = 60 * 60_000L
         private const val CHANNEL = "ring"
         private const val QUIET = "ring_open"
@@ -193,7 +202,7 @@ class RingService : Service() {
             val store = Store(c)
             val r = store.ringing
             val a = r?.let { store.alarm(it.id) }
-            val at = if (r != null && a != null && r.kind == Ringing.MAIN && a.again) Scheduler.recheckIn(c, a.id, a.againMinutes) else null
+            val at = if (r != null && a != null && !r.isRecheck && a.again) Scheduler.recheckIn(c, a.id, if (r.isTest) TEST_AGAIN_MS else a.againMinutes * 60_000L) else null
             finish(c)
             return at
         }

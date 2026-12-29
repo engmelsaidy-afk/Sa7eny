@@ -18,6 +18,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -62,6 +63,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
@@ -104,7 +106,7 @@ class RingActivity : ComponentActivity() {
                 val d = done
                 val r = ringing
                 if (d != null) DoneScreen(d.again) { finish() }
-                else if (r != null) key(r) { Ring(store, r) { done = Done(RingService.solved(this)) } }
+                else if (r != null) key(r) { Ring(store, r, { Scheduler.stopTrial(this); finish() }) { done = Done(RingService.solved(this)) } }
             }
         }
     }
@@ -114,7 +116,7 @@ class RingActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        if (Store(this).ringing != null) tellService(false)
+        if (done == null && Store(this).ringing != null) tellService(false)
     }
 
     private fun tellService(onScreen: Boolean) = runCatching {
@@ -131,19 +133,21 @@ class RingActivity : ComponentActivity() {
 }
 
 @Composable
-private fun Ring(store: Store, r: Ringing, onSolved: () -> Unit) {
+private fun Ring(store: Store, r: Ringing, onStop: () -> Unit, onSolved: () -> Unit) {
     val alarm = remember { store.alarm(r.id) }
     var puzzle by remember { mutableStateOf<Puzzle?>(null) }
-    val p = puzzle
-    if (p == null) RingScreen(r, LocalTr.current.ringName(r, alarm)) {
-        val kind = Puzzles.pick(store.lastPuzzle)
+    fun new() {
+        val kind = PuzzleKind.entries.find { r.isTest && it.name == store.test.kind } ?: Puzzles.pick(store.lastPuzzle)
         store.lastPuzzle = kind.name
         puzzle = Puzzles.make(kind, if (r.isRecheck) 0 else alarm?.level ?: 0)
-    } else PuzzleScreen(p, onSolved)
+    }
+    val p = puzzle
+    if (p == null) RingScreen(r, LocalTr.current.ringName(r, alarm), onStop, ::new)
+    else key(p) { PuzzleScreen(p, ::new, onStop.takeIf { r.isTest }, onSolved) }
 }
 
 @Composable
-private fun RingScreen(r: Ringing, name: String, onStart: () -> Unit) {
+private fun RingScreen(r: Ringing, name: String, onStop: () -> Unit, onStart: () -> Unit) {
     val tr = LocalTr.current
     var now by remember { mutableStateOf(Instant.now()) }
     LaunchedEffect(Unit) { while (true) { delay(1000); now = Instant.now() } }
@@ -159,12 +163,13 @@ private fun RingScreen(r: Ringing, name: String, onStart: () -> Unit) {
             drawCircle(Sun, sun, c)
         }
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (r.isTest) BigButton(tr("وقف الاختبار", "Stop test"), bg = Color.White, height = 46.dp, size = 15.sp, onClick = onStop)
             Spacer(Modifier.weight(.35f))
             T(name, 22.sp, weight = FontWeight.Bold, color = Color.White, align = TextAlign.Center)
             T(tr.clock(t.hour, t.minute), 96.sp, weight = FontWeight.ExtraBold, color = Color.White, lineHeight = 120.sp, lines = 1)
             T(if (t.hour < 12) tr("صباحًا", "AM") else tr("مساءً", "PM"), 22.sp, color = Color.White)
             Spacer(Modifier.weight(1f))
-            T(tr("الصوت مش هيقف\nغير لما تحل اللغز", "The sound stops only\nwhen you solve the puzzle"), 16.sp, weight = FontWeight.Bold, color = Navy, align = TextAlign.Center)
+            T(if (r.isTest) tr("ده اختبار، تقدر\nتوقفه في أي وقت", "This is a test, you can\nstop it at any time") else tr("الصوت مش هيقف\nغير لما تحل اللغز", "The sound stops only\nwhen you solve the puzzle"), 16.sp, weight = FontWeight.Bold, color = Navy, align = TextAlign.Center)
             Spacer(Modifier.height(16.dp))
             BigButton(tr("ابدأ اللغز", "Start puzzle"), Modifier.fillMaxWidth(), Navy, Color.White, 64.dp, 19.sp, onStart)
         }
@@ -172,8 +177,9 @@ private fun RingScreen(r: Ringing, name: String, onStart: () -> Unit) {
 }
 
 @Composable
-private fun PuzzleScreen(p: Puzzle, onSolved: () -> Unit) {
+fun PuzzleScreen(p: Puzzle, onOther: () -> Unit, onStop: (() -> Unit)? = null, onSolved: () -> Unit) {
     val tr = LocalTr.current
+    var reveal by remember { mutableStateOf(false) }
     var step by remember { mutableIntStateOf(0) }
     // Night to dawn, one step of sky for each round solved.
     val skies = listOf(Night to Color.White, Dusk to Navy, Rose to Navy)
@@ -188,11 +194,19 @@ private fun PuzzleScreen(p: Puzzle, onSolved: () -> Unit) {
             T(tr("لغز ${tr.digits(step + 1)} من ${tr.digits(p.rounds.size)}", "Puzzle ${step + 1} of ${p.rounds.size}"), 16.sp, weight = FontWeight.Bold, color = fg)
             T(tr("مستوى ", "Level: ") + tr.level(p.level), 16.sp, weight = FontWeight.Bold, color = fg)
         }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), Arrangement.spacedBy(8.dp)) {
+            val quiet = fg.copy(alpha = .16f)
+            BigButton(tr("لغز تاني", "Other puzzle"), Modifier.weight(1f), quiet, fg, 46.dp, 14.sp, onOther)
+            if (onStop != null) {
+                BigButton(if (reveal) tr("اخفي الحل", "Hide answer") else tr("وريني الحل", "Show answer"), Modifier.weight(1.15f), quiet, fg, 46.dp, 14.sp) { reveal = !reveal }
+                BigButton(tr("وقف", "Stop"), Modifier.weight(.8f), Color.White, Navy, 46.dp, 14.sp, onStop)
+            }
+        }
         key(step) {
             when (val r = p.rounds[step]) {
-                is MathRound -> MathPuzzle(r, at, step > 0, next)
-                is MemoryRound -> MemoryPuzzle(r, at, next)
-                is OrderRound -> OrderPuzzle(r, at, next)
+                is MathRound -> MathPuzzle(r, at, step > 0, reveal, next)
+                is MemoryRound -> MemoryPuzzle(r, at, reveal, next)
+                is OrderRound -> OrderPuzzle(r, at, reveal, next)
             }
         }
     }
@@ -210,6 +224,9 @@ private fun ColumnScope.SunArea(at: Int, content: @Composable ColumnScope.() -> 
     }
 }
 
+/** Outlines the right answer in test mode. */
+private fun Modifier.hint(on: Boolean, corner: Dp) = if (on) border(4.dp, Color(0xFFD9743A), RoundedCornerShape(corner)) else this
+
 @Composable
 private fun Panel(content: @Composable ColumnScope.() -> Unit) =
     Column(
@@ -222,7 +239,7 @@ private fun Panel(content: @Composable ColumnScope.() -> Unit) =
 private fun Note(text: String) = T(text, 15.sp, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, FontWeight.Bold, Navy, TextAlign.Center)
 
 @Composable
-private fun ColumnScope.MathPuzzle(r: MathRound, at: Int, after: Boolean, onSolved: () -> Unit) {
+private fun ColumnScope.MathPuzzle(r: MathRound, at: Int, after: Boolean, reveal: Boolean, onSolved: () -> Unit) {
     val tr = LocalTr.current
     val p = LocalPalette.current
     var typed by remember { mutableStateOf("") }
@@ -232,7 +249,7 @@ private fun ColumnScope.MathPuzzle(r: MathRound, at: Int, after: Boolean, onSolv
         T(tr.digits(typed), 46.sp, Modifier.widthIn(min = 110.dp), FontWeight.ExtraBold, Navy, TextAlign.Center, 1)
         Box(Modifier.width(110.dp).height(4.dp).background(Navy))
         Spacer(Modifier.height(8.dp))
-        Note(note)
+        Note(if (reveal) tr("الحل ", "Answer ") + tr.digits(r.answer) else note)
     }
     Panel {
         // Number pads run left to right in Arabic too.
@@ -262,47 +279,61 @@ private fun ColumnScope.MathPuzzle(r: MathRound, at: Int, after: Boolean, onSolv
     }
 }
 
+/**
+ * The squares stay lit until the person says they have them. Two wrong taps light them up again,
+ * so tapping everything does not work, but one slip costs nothing.
+ */
 @Composable
-private fun ColumnScope.MemoryPuzzle(r: MemoryRound, at: Int, onSolved: () -> Unit) {
+private fun ColumnScope.MemoryPuzzle(r: MemoryRound, at: Int, reveal: Boolean, onSolved: () -> Unit) {
     val tr = LocalTr.current
     val p = LocalPalette.current
     var show by remember { mutableStateOf(true) }
-    var round by remember { mutableIntStateOf(0) }
     var found by remember { mutableStateOf(emptySet<Int>()) }
-    var wrong by remember { mutableStateOf(false) }
-    LaunchedEffect(round) { show = true; found = emptySet(); delay(1200L + r.cells.size * 350L); show = false; wrong = false }
+    var wrong by remember { mutableStateOf(emptySet<Int>()) }
+    var note by remember { mutableStateOf("") }
+    val ready = tr("حفظتها", "Got it")
+    fun look(why: String) { show = true; found = emptySet(); wrong = emptySet(); note = why }
     SunArea(at) {
         T(
-            if (show) tr("احفظ أماكن\nالمربعات المنورة", "Remember the\nlit squares") else tr("دوس على المربعات\nاللي كانت منورة", "Tap the squares\nthat were lit"),
+            if (show) tr("احفظ أماكن\nالمربعات الصفرا", "Remember the\nyellow squares") else tr("دوس على المربعات\nاللي كانت صفرا", "Tap the squares\nthat were yellow"),
             20.sp, weight = FontWeight.Bold, color = Navy, align = TextAlign.Center,
         )
         Spacer(Modifier.height(8.dp))
-        Note(if (wrong) tr("مش ده، احفظ تاني", "Not that one, look again") else tr("${tr.digits(found.size)} من ${tr.digits(r.cells.size)}", "${found.size} of ${r.cells.size}"))
+        Note(note.ifEmpty { if (show) tr("وبعدها دوس $ready", "Then tap $ready") else tr("${tr.digits(found.size)} من ${tr.digits(r.cells.size)}", "${found.size} of ${r.cells.size}") })
     }
     Panel {
-        Column(Modifier.align(Alignment.CenterHorizontally).widthIn(max = 330.dp), Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.align(Alignment.CenterHorizontally).widthIn(max = 300.dp), Arrangement.spacedBy(10.dp)) {
             repeat(r.size) { y ->
                 Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
                     repeat(r.size) { x ->
                         val i = y * r.size + x
                         val lit = if (show) i in r.cells else i in found
+                        val bad = i in wrong
                         Box(
-                            Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(20.dp)).background(if (lit) Sun else p.surface)
-                                .clickable(enabled = !show && i !in found, role = Role.Button) {
-                                    if (i in r.cells) { found = found + i; if (found.size == r.cells.size) onSolved() }
-                                    else { wrong = true; round++ }
+                            Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(20.dp)).background(if (lit) Sun else if (bad) p.off else p.surface)
+                                .hint(reveal && !lit && i in r.cells, 20.dp)
+                                .clickable(enabled = !lit || show, role = Role.Button) {
+                                    when {
+                                        show -> note = tr("احفظها ودوس $ready", "Learn them, tap $ready")
+                                        i in r.cells -> { note = ""; found = found + i; if (found.size == r.cells.size) onSolved() }
+                                        bad -> Unit
+                                        wrong.isEmpty() -> { wrong = setOf(i); note = tr("مش ده، فاضل محاولة", "Not that one, one try left") }
+                                        else -> look(tr("غلطتين، بص عليها تاني", "Two misses, look again"))
+                                    }
                                 }.semantics { contentDescription = tr("مربع ", "Square ") + tr.digits(i + 1) + if (lit) tr(" منور", " lit") else "" },
-                        )
+                            Alignment.Center,
+                        ) { if (bad) T("×", 30.sp, weight = FontWeight.Bold, color = p.ink) }
                     }
                 }
             }
         }
-        BigButton(tr("اعرضها تاني", "Show again"), Modifier.fillMaxWidth(), p.bg, p.ink, 48.dp, 15.sp) { if (!show) round++ }
+        if (show) BigButton(ready, Modifier.fillMaxWidth(), height = 56.dp) { show = false; note = "" }
+        else BigButton(tr("وريني المربعات تاني", "Show the squares again"), Modifier.fillMaxWidth(), p.surface, p.ink, 56.dp, 15.sp) { look("") }
     }
 }
 
 @Composable
-private fun ColumnScope.OrderPuzzle(r: OrderRound, at: Int, onSolved: () -> Unit) {
+private fun ColumnScope.OrderPuzzle(r: OrderRound, at: Int, reveal: Boolean, onSolved: () -> Unit) {
     val tr = LocalTr.current
     val p = LocalPalette.current
     val sorted = remember { r.numbers.sorted() }
@@ -320,6 +351,7 @@ private fun ColumnScope.OrderPuzzle(r: OrderRound, at: Int, onSolved: () -> Unit
                     val done = sorted.indexOf(n) < count
                     Box(
                         Modifier.weight(1f).height(if (r.numbers.size > 9) 68.dp else 78.dp).clip(RoundedCornerShape(24.dp)).background(if (done) Sun else p.surface)
+                            .hint(reveal && sorted.getOrNull(count) == n, 24.dp)
                             .clickable(enabled = !done, role = Role.Button) {
                                 if (sorted[count] == n) { wrong = false; count++; if (count == sorted.size) onSolved() } else { wrong = true; count = 0 }
                             },
