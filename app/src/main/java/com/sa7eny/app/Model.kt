@@ -26,12 +26,19 @@ data class Alarm(
     /** Built-in tone key, or "file:<name>" for a file copied from the phone. */
     val tone: String = "bell",
     val toneTitle: String = "",
+    /** The sound of the first minute: a nature key, "file:<name>", or empty for none. */
+    val gentle: String = "birds",
+    val gentleTitle: String = "",
+    /** Where the tone starts and ends up, 1 to 100. */
+    val startVolume: Int = 15,
+    val maxVolume: Int = 100,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("id", id).put("name", name).put("fajr", fajr).put("before", before)
         .put("hour", hour).put("minute", minute).put("days", JSONArray(days.sorted()))
         .put("level", level).put("again", again).put("againMinutes", againMinutes)
         .put("on", on).put("tone", tone).put("toneTitle", toneTitle)
+        .put("gentle", gentle).put("gentleTitle", gentleTitle).put("startVolume", startVolume).put("maxVolume", maxVolume)
 
     companion object {
         fun fromJson(o: JSONObject): Alarm {
@@ -41,6 +48,7 @@ data class Alarm(
                 o.getInt("hour"), o.getInt("minute"), (0 until d.length()).map { d.getInt(it) }.toSet(),
                 o.getInt("level"), o.getBoolean("again"), o.getInt("againMinutes"),
                 o.getBoolean("on"), o.optString("tone", "bell"), o.optString("toneTitle", ""),
+                o.optString("gentle", "birds"), o.optString("gentleTitle", ""), o.optInt("startVolume", 15), o.optInt("maxVolume", 100),
             )
         }
     }
@@ -85,13 +93,13 @@ const val TRIAL_ID = -1
 
 /** Choices made in test mode. They never touch a real alarm. */
 data class TestSetup(
-    /** 0 to 100, or [REAL] for the volume of a real alarm. */
+    /** 0 to 100, [REAL] for the stages of a real alarm, or [FAST] for all of them in half a minute. */
     val volume: Int = 20,
     /** A [PuzzleKind] name, or empty for a random one. */
     val kind: String = "",
     val alarm: Alarm = Alarm(TRIAL_ID, "", level = 0, again = false),
 ) {
-    companion object { const val REAL = -1 }
+    companion object { const val REAL = -1; const val FAST = -2; const val SPEED = 7 }
 }
 
 /** Everything the app saves. Uses device protected storage, readable before the first unlock. */
@@ -155,10 +163,10 @@ class Store(context: Context) {
         get() = p.getInt("savedVolume", -1)
         set(v) = put { putInt("savedVolume", v) }
 
-    /** Volume a ring starts at, in percent. */
-    var startVolume: Int
-        get() = p.getInt("startVolume", 40)
-        set(v) = put { putInt("startVolume", v) }
+    /** The person says the phone's own "never sleeping" list is done; no app can read it. */
+    var sleepListDone: Boolean
+        get() = p.getBoolean("sleepListDone", false)
+        set(v) = put { putBoolean("sleepListDone", v) }
 
     var test: TestSetup
         get() = runCatching {

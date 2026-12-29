@@ -78,15 +78,52 @@ class LogicTest {
         assertEquals(a, Alarm.fromJson(a.toJson()))
     }
 
-    @Test fun volumeRisesEveryThirtySeconds() {
-        assertEquals(listOf(40, 40, 52, 64, 76, 88, 100, 100), listOf(0L, 29_999, 30_000, 60_000, 90_000, 120_000, 150_000, 3_000_000).map { Loudness.percent(it, 40) })
-        for (max in listOf(7, 15, 16, 100)) for (percent in 0..100) {
-            val (step, player) = Loudness.split(percent, max)
-            assertTrue(step in 1..max)
-            assertEquals(percent / 100f, player * step / max, 0.001f)
+    @Test fun ringGrowsGently() {
+        val a = Alarm(1, "a", startVolume = 15, maxVolume = 100)
+        fun at(s: Int) = Loudness.at(s * 1000L, a, true)
+        assertEquals(Loudness.Moment(true, 0f), at(0))
+        assertEquals(Loudness.Moment(true, 50f), at(30))
+        assertEquals(Loudness.Moment(false, 0f), at(60))
+        assertEquals(listOf(15f, 32f, 49f, 66f, 83f, 100f, 100f), listOf(65, 95, 125, 155, 185, 215, 3000).map { at(it).percent })
+        assertEquals(Loudness.Moment(false, 15f), Loudness.at(10_000, a, false))
+        // No jump: never more than 5 percent, about 2 dB, between two updates.
+        (0L..400_000L step 200).zipWithNext().forEach { (x, y) ->
+            val p = Loudness.at(x, a, true); val q = Loudness.at(y, a, true)
+            if (p.gentle == q.gentle) assertTrue("$x", q.percent - p.percent in 0f..5f)
         }
-        assertEquals(0f, Loudness.split(0, 7).second)
-        assertEquals(7 to 1f, Loudness.split(100, 7))
+        assertEquals(60f, Loudness.at(900_000, a.copy(maxVolume = 60), true).percent)
+    }
+
+    @Test fun volumeLandsOnTheSameLoudnessOnEveryPhone() {
+        val curves = listOf(Loudness.curve(7, null), Loudness.curve(15, null), Loudness.curve(7, listOf(-36f, -29f, -22f, -16f, -10f, -5f, 0f)))
+        for (curve in curves) for (percent in 1..100) {
+            val (step, gain) = Loudness.split(percent.toFloat(), curve)
+            assertEquals(Loudness.db(percent.toFloat()), curve[step - 1] + 20 * kotlin.math.log10(gain), 0.1f)
+        }
+        assertEquals(1 to 0f, Loudness.split(0f, curves[0]))
+        assertEquals(7 to 1f, Loudness.split(100f, curves[0]))
+        assertEquals(Loudness.curve(7, null), Loudness.curve(7, List(7) { Float.NEGATIVE_INFINITY }))
+    }
+
+    @Test fun typedTimes() {
+        fun type(keys: String, from: TimeEntry = TimeEntry(7, 0)) = keys.fold(from) { e, k -> e.digit(k - '0') }.let { it.hour to it.minute }
+        assertEquals(6 to 30, type("630"))
+        assertEquals(6 to 30, type("0630"))
+        assertEquals(12 to 45, type("1245", TimeEntry(13, 0)))
+        assertEquals(0 to 45, type("1245"))
+        assertEquals(17 to 5, type("1705"))
+        assertEquals(17 to 5, type("505", TimeEntry(13, 0)))
+        assertEquals(0 to 5, type("0005"))
+        assertEquals(2 to 50, type("250"))
+        assertEquals(11 to 7, type("117"))
+        assertEquals(7 to 42, type("42", TimeEntry(7, 0, true)))
+        assertEquals(19 to 0, TimeEntry(7, 0).flip().let { it.hour to it.minute })
+    }
+
+    /** Alarms saved by version 1.0.12 have none of the new sound settings. */
+    @Test fun oldAlarmsGetTheGentleStart() {
+        val o = Alarm(1, "a").toJson(); listOf("gentle", "gentleTitle", "startVolume", "maxVolume").forEach(o::remove)
+        assertEquals(Alarm(1, "a"), Alarm.fromJson(o))
     }
 
     @Test fun arabicText() {

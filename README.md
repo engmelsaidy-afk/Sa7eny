@@ -6,7 +6,7 @@ App to wake me up: منبه أندرويد مايقفش غير لما تحل ل�
 - الفجر محسوب على الموبايل بطريقة الهيئة المصرية العامة للمساحة (١٩٫٥ درجة)، من غير إنترنت.
 - ٣ أنواع ألغاز (حساب، ذاكرة، ترتيب أرقام) بـ ٣ مستويات، والنوع بيتغير كل مرة.
 - رنة تانية بعد الحل بمدة تختارها، مرة واحدة وبلغز بسيط.
-- الرنة بتبدأ بصوت مقبول وتعلى كل ٣٠ ثانية لحد أعلى صوت، حتى لو الموبايل صامت، بنغمات جاهزة أو من ملفاتك.
+- أول دقيقة صوت هادي من الطبيعة، وبعدها النغمة تبدأ هادية وتعلى كل ٣٠ ثانية لحد أعلى صوت تختاره، حتى لو الموبايل صامت، بنغمات جاهزة أو من ملفاتك.
 - وضع اختبار: جرّب الألغاز والرنة بالصوت اللي يريحك.
 - عربي وإنجليزي، فاتح وغامق. أندرويد ٨ أو أحدث.
 
@@ -20,4 +20,4 @@ Kotlin and Jetpack Compose. Every push runs `.github/workflows/build.yml`: unit 
 
 The `SIGNING_KEY` repository secret holds the signing keystore (base64 PKCS12). Without it the APK gets a temporary signature and will not install over an earlier version.
 
-Font: [Alexandria](https://fonts.google.com/specimen/Alexandria), SIL Open Font License (`licenses/`). The alarm tones were generated for this app.
+Font: [Alexandria](https://fonts.google.com/specimen/Alexandria), SIL Open Font License (`licenses/`). Nature sounds: `licenses/SOUNDS.md`. The alarm tones were generated for this app.

@@ -42,6 +42,7 @@ class RingTest {
     private fun open() { c.startActivity(Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)); tapReady("منبهاتي", "My alarms") }
     private fun tapReady(vararg any: String) = assertTrue("none of ${any.toList()}", waitFor(15_000) { any.any { d.hasObject(By.text(it)) } })
     private fun tap(text: String) { val o = d.wait(Until.findObject(By.text(text)), 8000); assertNotNull("no '$text'", o); o.click() }
+    private fun up() { d.swipe(d.displayWidth / 2, d.displayHeight * 7 / 10, d.displayWidth / 2, d.displayHeight * 3 / 10, 30); d.waitForIdle(); Thread.sleep(500) }
     private fun find(by: androidx.test.uiautomator.BySelector) = d.wait(Until.findObject(by), 8000).also { assertNotNull("no $by", it) }
     /** A number key, not the same number already typed above the keys. */
     private fun key(text: String) {
@@ -107,10 +108,13 @@ class RingTest {
         assertTrue("rings", waitFor(90_000) { store.ringing != null })
         assertTrue("ring screen opens by itself", d.wait(Until.hasObject(By.text(Tr(store.arabic)("ابدأ اللغز", "Start puzzle"))), 20_000))
         assertTrue("alarm stream plays", waitFor(5000) { audio.activePlaybackConfigurations.any { it.audioAttributes.usage == android.media.AudioAttributes.USAGE_ALARM } })
-        assertTrue("starts bearable", waitFor(3000) { volume() == first })
+        val a = store.alarm(store.ringing!!.id)!!
+        assertTrue("starts quietly: ${volume()}", waitFor(8000) { volume() <= step(Loudness.gentlePercent(a)) })
+        assertTrue(step(Loudness.gentlePercent(a)) < max)
     }
 
-    private val first = Loudness.split(40, audio.getStreamMaxVolume(AudioManager.STREAM_ALARM)).first
+    private val max = audio.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+    private fun step(percent: Float) = Loudness.split(percent, RingSound.curve(audio)).first
     private fun volume() = audio.getStreamVolume(AudioManager.STREAM_ALARM)
 
     /** Test mode: every puzzle in silence, then a ring that can be turned down and stopped. */
@@ -128,8 +132,8 @@ class RingTest {
         Scheduler.trialNow(c)
         assertTrue(waitFor(10_000) { d.hasObject(By.text("وقف الاختبار")) && volume() == 1 })
         shot("55-test-ring")
-        store.test = store.test.copy(volume = 100)
-        assertTrue("volume follows", waitFor(4000) { volume() == audio.getStreamMaxVolume(AudioManager.STREAM_ALARM) })
+        store.test = store.test.copy(volume = TestSetup.FAST)
+        assertTrue("fast stages reach the top", waitFor(45_000) { volume() == max })
         tap("وقف الاختبار")
         assertTrue("volume is restored", waitFor(5000) { store.ringing == null && volume() == 5 })
     }
@@ -148,7 +152,28 @@ class RingTest {
         ).forEach { Scheduler.save(c, it) }
         open(); shot("03-home")
         find(By.textStartsWith("الشغل")).click(); shot("04-edit")
-        tap("غيّر"); shot("05-tones"); tap("تمام"); tap("إلغاء")
+        // Type 5:45 PM, on the pad.
+        find(By.descContains("الساعة")).click()
+        assertTrue(d.wait(Until.hasObject(By.text("مسح")), 5000))
+        listOf("٥", "٤", "٥").forEach(::key); shot("04-pad"); tap("ص"); tap("تمام")
+        assertTrue("pad closed", waitFor(5000) { !d.hasObject(By.text("مسح")) })
+        shot("04-typed")
+        up()
+        shot("05-sound")
+        tap("النغمة"); shot("05-tones"); tap("تمام")
+        up()
+        tap("أول دقيقة"); shot("05-gentle"); tap("موج البحر"); tap("تمام")
+        up()
+        audio.setStreamVolume(AudioManager.STREAM_ALARM, 3, 0)
+        tap("اسمع المراحل كلها في نص دقيقة")
+        assertTrue("preview reaches the full volume", waitFor(45_000) { volume() == max })
+        assertTrue("and gives the volume back", waitFor(15_000) { volume() == 3 })
+        tap("احفظ المنبه"); tapReady("منبهاتي")
+        store.alarms.first { it.name == "الشغل" }.let { assertEquals(listOf(17, 45, "waves"), listOf(it.hour, it.minute, it.gentle)) }
+        find(By.textStartsWith("قيلولة")).longClick(); shot("05-delete"); tap("إلغاء")
+        assertEquals(4, store.alarms.size)
+        find(By.textStartsWith("قيلولة")).longClick(); tap("امسح")
+        assertTrue(waitFor(4000) { store.alarms.size == 3 })
         find(By.textStartsWith("الفجر")).click()
         d.wait(Until.findObject(By.textContains("غيّر المكان")), 5000).click(); shot("06-place"); tap("تمام"); tap("إلغاء")
         find(By.desc("الإعدادات")).click(); shot("07-settings"); tap("تمام")
@@ -163,7 +188,8 @@ class RingTest {
     /** A clock alarm on a locked phone: rings, cannot be escaped, stops when solved, checks once more. */
     @Test fun b_ringsWhenLockedAndOnlyThePuzzleStopsIt() {
         store.ringing = null; store.lastPuzzle = PuzzleKind.MEMORY.name
-        audio.setStreamVolume(AudioManager.STREAM_ALARM, 2, 0)
+        // Louder than the ring should start: it has to come down first.
+        audio.setStreamVolume(AudioManager.STREAM_ALARM, max - 1, 0)
         audio.ringerMode = AudioManager.RINGER_MODE_VIBRATE
         val t = LocalDateTime.now().plusMinutes(if (LocalDateTime.now().second > 40) 2 else 1)
         val a = Alarm(store.newId(), "الشغل", hour = t.hour, minute = t.minute, level = 1, again = true, againMinutes = 1)
@@ -175,11 +201,11 @@ class RingTest {
         assertFalse("the notification does not cover the screen", d.hasObject(By.text("افتح وحل اللغز عشان الصوت يقف")))
 
         audio.setStreamVolume(AudioManager.STREAM_ALARM, 1, 0)
-        assertTrue("volume goes back up", waitFor(3000) { volume() >= first })
+        assertTrue("volume goes back up", waitFor(8000) { volume() >= step(Loudness.gentlePercent(a)) })
         val since = store.ringing!!.since
         val seen = linkedSetOf<Int>()
-        assertTrue("full volume in the end", waitFor(170_000) { seen += volume(); volume() == audio.getStreamMaxVolume(AudioManager.STREAM_ALARM) })
-        assertTrue("not before two minutes", System.currentTimeMillis() - since > 115_000)
+        assertTrue("full volume in the end", waitFor(240_000) { seen += volume(); volume() == audio.getStreamMaxVolume(AudioManager.STREAM_ALARM) })
+        assertTrue("not before three minutes", System.currentTimeMillis() - since > 195_000)
         assertTrue("in steps: $seen", seen.size >= 4)
         d.pressBack(); d.pressBack()
         assertTrue("back does not close it", d.hasObject(By.text("ابدأ اللغز")))
@@ -189,7 +215,7 @@ class RingTest {
         assertNotNull(store.recheck)
         assertFalse("a one-time alarm turns itself off", store.alarm(a.id)!!.on)
         assertTrue("sound stops", waitFor(4000) { audio.activePlaybackConfigurations.none { it.audioAttributes.usage == android.media.AudioAttributes.USAGE_ALARM } })
-        assertTrue("volume is restored", waitFor(3000) { audio.getStreamVolume(AudioManager.STREAM_ALARM) == 2 })
+        assertTrue("volume is restored", waitFor(3000) { volume() == max - 1 })
         tap("أنا صحيت"); d.sleep()
 
         assertRinging()
