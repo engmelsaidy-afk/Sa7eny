@@ -116,7 +116,7 @@ class RingActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        if (Store(this).ringing != null) tellService(false)
+        if (done == null && Store(this).ringing != null) tellService(false)
     }
 
     private fun tellService(onScreen: Boolean) = runCatching {

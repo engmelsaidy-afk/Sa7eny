@@ -184,7 +184,7 @@ private fun App(s: AppState, lightBars: (Boolean) -> Unit) {
 
     LaunchedEffect(Unit) { while (true) { delay(15_000); s.now = System.currentTimeMillis() } }
     val headHour = if (screen == Screen.EDIT && d != null) (if (d.fajr) s.next(d).atZone(ZoneId.systemDefault()).hour else d.hour) else null
-    LaunchedEffect(headHour, p.dark, screen) { lightBars(if (headHour != null) sky(headHour).second == Navy else !p.dark) }
+    LaunchedEffect(headHour, p.dark, screen) { if (screen != Screen.PRACTICE) lightBars(if (headHour != null) sky(headHour).second == Navy else !p.dark) }
 
     fun home() { screen = Screen.HOME; draft = null }
     BackHandler(screen != Screen.HOME) {
