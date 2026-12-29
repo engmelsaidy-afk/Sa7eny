@@ -12,7 +12,6 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
-import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
 import android.os.Handler
 import android.os.IBinder
@@ -28,6 +27,12 @@ import java.io.File
 val TONES = linkedMapOf(
     "bell" to R.raw.bell, "siren" to R.raw.siren, "digital" to R.raw.digital,
     "horn" to R.raw.horn, "urgent" to R.raw.urgent,
+)
+
+/** For the first minute. Sources and licenses are in licenses/SOUNDS.md. */
+val NATURE = linkedMapOf(
+    "birds" to R.raw.birds, "garden" to R.raw.garden, "waves" to R.raw.waves,
+    "stream" to R.raw.stream, "night" to R.raw.night,
 )
 
 val ALARM_AUDIO: AudioAttributes = AudioAttributes.Builder()
@@ -46,15 +51,15 @@ fun tonePlayer(c: Context, store: Store, tone: String): MediaPlayer {
         runCatching { return make { setDataSource(toneFile(store, tone).path) } }
             .onFailure { Log.w("Sa7eny", "custom tone failed", it) }
     }
-    val res = TONES[tone] ?: R.raw.bell
+    val res = TONES[tone] ?: NATURE[tone] ?: R.raw.bell
     return make { setDataSource(c, Uri.parse("android.resource://${c.packageName}/$res")) }
 }
 
 /** Makes the noise. Runs until the puzzle is solved, or for [MAX_MS] if nobody is there. */
 class RingService : Service() {
     private val handler = Handler(Looper.getMainLooper())
-    private var player: MediaPlayer? = null
-    private var enhancer: LoudnessEnhancer? = null
+    private lateinit var sound: RingSound
+    private var shaking = false
     private var wake: PowerManager.WakeLock? = null
     private var focus: AudioFocusRequest? = null
     private var playing: Ringing? = null
@@ -67,6 +72,7 @@ class RingService : Service() {
     override fun onCreate() {
         super.onCreate()
         store = Store(this)
+        sound = RingSound(this, store)
     }
 
     override fun onStartCommand(i: Intent?, flags: Int, startId: Int): Int {
@@ -87,62 +93,41 @@ class RingService : Service() {
         wake = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "sa7eny:ring").apply { acquire(MAX_MS + 60_000) }
         val audio = getSystemService(AudioManager::class.java)
-        if (store.savedVolume < 0) store.savedVolume = audio.getStreamVolume(AudioManager.STREAM_ALARM)
         focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
             .setAudioAttributes(ALARM_AUDIO).build().also { runCatching { audio.requestAudioFocus(it) } }
-        play(r)
-        setLoudness(r, audio)
-        @Suppress("DEPRECATION")
-        if (!r.isTest || store.test.volume == TestSetup.REAL) runCatching {
-            (getSystemService(Context.VIBRATOR_SERVICE) as Vibrator)
-                .vibrate(VibrationEffect.createWaveform(longArrayOf(0, 700, 300), 0), ALARM_AUDIO)
-        }
         handler.post(tick)
     }
 
-    private fun play(r: Ringing) {
-        runCatching {
-            player = tonePlayer(this, store, store.alarm(r.id)?.tone ?: "bell").apply { setVolume(0f, 0f); start() }
-            // Lifts quiet files once the ring is at full volume.
-            enhancer = runCatching { LoudnessEnhancer(player!!.audioSessionId).apply { setTargetGain(900); enabled = false } }.getOrNull()
-        }.onFailure { Log.e("Sa7eny", "play", it) }
-    }
-
-    private fun setLoudness(r: Ringing, audio: AudioManager) {
-        val test = if (r.isTest) store.test.volume else TestSetup.REAL
-        val percent = if (test == TestSetup.REAL) Loudness.percent(System.currentTimeMillis() - r.since, store.startVolume) else test
-        val (step, player1) = Loudness.split(percent, audio.getStreamMaxVolume(AudioManager.STREAM_ALARM))
-        val now = audio.getStreamVolume(AudioManager.STREAM_ALARM)
-        // A real alarm may be turned up by hand, never down. A test stays exactly where it was set.
-        if (now < step || (now > step && test != TestSetup.REAL)) runCatching { audio.setStreamVolume(AudioManager.STREAM_ALARM, step, 0) }
-        // Not loudly into the ear of someone on a call.
-        val call = audio.mode == AudioManager.MODE_IN_CALL || audio.mode == AudioManager.MODE_IN_COMMUNICATION
-        val v = if (call) minOf(player1, 0.08f) else player1
-        runCatching { player?.setVolume(v, v) }
-        runCatching { enhancer?.let { if (it.enabled != (percent >= 100)) it.enabled = percent >= 100 } }
-    }
-
-    /** Raises the volume as time passes, brings it back when someone turns it down, and restarts a player that stopped. */
     private val tick = object : Runnable {
         override fun run() {
             val r = playing ?: return
-            if (System.currentTimeMillis() - r.since > MAX_MS) { finish(this@RingService); return }
-            val audio = getSystemService(AudioManager::class.java)
-            val ok = runCatching { player!!.isPlaying }.getOrDefault(false)
-            if (!ok) { releasePlayer(); play(r) }
-            setLoudness(r, audio)
-            handler.postDelayed(this, 500)
+            val elapsed = System.currentTimeMillis() - r.since
+            if (elapsed > MAX_MS) { finish(this@RingService); return }
+            val a = store.alarm(r.id) ?: Alarm(r.id, "")
+            val test = if (r.isTest) store.test.volume else TestSetup.REAL
+            if (test >= 0) sound.play(a.tone, test.toFloat())
+            else {
+                // Someone who already solved a puzzle is awake: no nature sounds the second time.
+                val main = sound.ring(a, elapsed * if (test == TestSetup.FAST) TestSetup.SPEED else 1, a.gentle.isNotEmpty() && !r.isRecheck)
+                if (main && !shaking) vibrate()
+            }
+            handler.postDelayed(this, 200)
         }
     }
 
-    private fun releasePlayer() {
-        runCatching { enhancer?.release() }; enhancer = null
-        runCatching { player?.release() }; player = null
+    private fun vibrate() {
+        shaking = true
+        @Suppress("DEPRECATION")
+        runCatching {
+            (getSystemService(Context.VIBRATOR_SERVICE) as Vibrator)
+                .vibrate(VibrationEffect.createWaveform(longArrayOf(0, 700, 300), 0), ALARM_AUDIO)
+        }
     }
 
     private fun release() {
         handler.removeCallbacks(tick)
-        releasePlayer()
+        sound.stop()
+        shaking = false
         @Suppress("DEPRECATION")
         runCatching { (getSystemService(Context.VIBRATOR_SERVICE) as Vibrator).cancel() }
         focus?.let { f -> runCatching { getSystemService(AudioManager::class.java).abandonAudioFocusRequest(f) } }; focus = null
@@ -152,10 +137,6 @@ class RingService : Service() {
 
     override fun onDestroy() {
         release()
-        if (store.ringing == null && store.savedVolume >= 0) {
-            runCatching { getSystemService(AudioManager::class.java).setStreamVolume(AudioManager.STREAM_ALARM, store.savedVolume, 0) }
-            store.savedVolume = -1
-        }
         super.onDestroy()
     }
 

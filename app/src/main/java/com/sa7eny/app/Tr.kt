@@ -58,7 +58,20 @@ class Tr(val arabic: Boolean) {
     fun level(l: Int) = if (arabic) listOf("بسيط", "متوسط", "صعب")[l] else listOf("Easy", "Medium", "Hard")[l]
 
     fun tone(a: Alarm) = if (a.tone.startsWith("file:")) a.toneTitle.ifBlank { invoke("نغمة من ملفاتك", "Your own tone") } else tone(a.tone)
+    fun gentle(a: Alarm) = when {
+        a.gentle.isEmpty() -> invoke("من غير بداية هادية", "No gentle start")
+        a.gentle.startsWith("file:") -> a.gentleTitle.ifBlank { invoke("نغمة من ملفاتك", "Your own tone") }
+        else -> tone(a.gentle)
+    }
+
+    fun percent(n: Int) = if (arabic) digits(n) + "٪" else "$n%"
+
     fun tone(key: String) = when (key) {
+        "birds" -> invoke("عصافير", "Birds")
+        "garden" -> invoke("عصافير في الجنينة", "Garden birds")
+        "waves" -> invoke("موج البحر", "Sea waves")
+        "stream" -> invoke("مية جارية", "Stream")
+        "night" -> invoke("ليل صيف", "Summer night")
         "siren" -> invoke("صفارة إنذار", "Siren")
         "digital" -> invoke("منبه رقمي", "Digital beep")
         "horn" -> invoke("كلاكس", "Horn")
