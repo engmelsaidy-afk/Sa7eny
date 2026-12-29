@@ -51,12 +51,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -93,8 +96,9 @@ import java.io.File
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlin.math.roundToInt
 
-private enum class Screen { HOME, EDIT, PLACE, TONES, SETTINGS }
+private enum class Screen { HOME, EDIT, PLACE, TONES, SETTINGS, TEST, TEST_TONE, PRACTICE }
 
 /** What the screens show; reloaded from [Store] whenever the app comes back. */
 class AppState(private val c: Context) {
@@ -103,6 +107,9 @@ class AppState(private val c: Context) {
     var place by mutableStateOf(store.place)
     var arabic by mutableStateOf(store.arabic)
     var theme by mutableStateOf(store.theme)
+    var startVolume by mutableStateOf(store.startVolume)
+    var test by mutableStateOf(store.test)
+    fun saveTest(t: TestSetup) { test = t; store.test = t }
     var missing by mutableStateOf(emptyList<Need>())
     var now by mutableLongStateOf(System.currentTimeMillis())
 
@@ -181,12 +188,16 @@ private fun App(s: AppState, lightBars: (Boolean) -> Unit) {
 
     fun home() { screen = Screen.HOME; draft = null }
     BackHandler(screen != Screen.HOME) {
-        if (d != null && (screen == Screen.PLACE || screen == Screen.TONES)) screen = Screen.EDIT else home()
+        if (screen == Screen.TEST_TONE || screen == Screen.PRACTICE) screen = Screen.TEST
+        else if (d != null && (screen == Screen.PLACE || screen == Screen.TONES)) screen = Screen.EDIT else home()
     }
 
     Box(Modifier.fillMaxSize().background(p.bg)) {
         when {
-            screen == Screen.SETTINGS -> SettingsScreen(s, { screen = Screen.PLACE }, ::home)
+            screen == Screen.SETTINGS -> SettingsScreen(s, { screen = Screen.PLACE }, { screen = Screen.TEST }, ::home)
+            screen == Screen.TEST -> TestScreen(s, { screen = Screen.TEST_TONE }, { screen = Screen.PRACTICE }, ::home)
+            screen == Screen.TEST_TONE -> TonesScreen(s, s.test.alarm, { s.saveTest(s.test.copy(alarm = it)) }) { screen = Screen.TEST }
+            screen == Screen.PRACTICE -> Practice(s) { screen = Screen.TEST }
             screen == Screen.PLACE -> PlaceScreen(s, d?.takeIf { it.fajr }?.before ?: 10) { if (d != null) screen = Screen.EDIT else screen = Screen.SETTINGS }
             screen == Screen.TONES && d != null -> TonesScreen(s, d, { draft = it }) { screen = Screen.EDIT }
             screen == Screen.EDIT && d != null -> EditScreen(
@@ -195,7 +206,7 @@ private fun App(s: AppState, lightBars: (Boolean) -> Unit) {
                 onSave = { s.save(d.copy(id = if (d.id == 0) s.store.newId() else d.id, on = true, name = d.name.trim())); home() },
             )
             else -> HomeScreen(
-                s, onSettings = { screen = Screen.SETTINGS },
+                s, onSettings = { screen = Screen.SETTINGS }, onTest = { screen = Screen.TEST },
                 onAdd = {
                     draft = Alarm(0, if (s.alarms.none { it.fajr }) tr("الفجر", "Fajr") else "", fajr = s.alarms.none { it.fajr }, days = if (s.alarms.none { it.fajr }) ALL_DAYS else emptySet())
                     screen = Screen.EDIT
@@ -207,7 +218,7 @@ private fun App(s: AppState, lightBars: (Boolean) -> Unit) {
 }
 
 @Composable
-private fun HomeScreen(s: AppState, onSettings: () -> Unit, onAdd: () -> Unit, onOpen: (Alarm) -> Unit) {
+private fun HomeScreen(s: AppState, onSettings: () -> Unit, onTest: () -> Unit, onAdd: () -> Unit, onOpen: (Alarm) -> Unit) {
     val tr = LocalTr.current
     val p = LocalPalette.current
     val c = LocalContext.current
@@ -237,10 +248,7 @@ private fun HomeScreen(s: AppState, onSettings: () -> Unit, onAdd: () -> Unit, o
         }
         Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), Arrangement.spacedBy(10.dp)) {
             BigButton(tr("منبه جديد", "New alarm"), Modifier.weight(1f), onClick = onAdd)
-            BigButton(tr("جرّب الرنة", "Test ring"), bg = p.surface, fg = p.ink, size = 15.sp) {
-                Scheduler.trialIn(c, 10_000)
-                Toast.makeText(c, tr("اقفل الشاشة دلوقتي، هيرن بعد ١٠ ثواني", "Lock the screen now, it rings in 10 seconds"), Toast.LENGTH_LONG).show()
-            }
+            BigButton(tr("اختبار", "Test"), bg = p.surface, fg = p.ink, size = 15.sp, onClick = onTest)
         }
     }
 }
@@ -571,7 +579,7 @@ private fun TonesScreen(s: AppState, d: Alarm, set: (Alarm) -> Unit, onDone: () 
         }
     }
     Page(tr("النغمة", "Tone"), tr("تمام", "Done"), onDone) {
-        T(tr("المنبه بيرفع الصوت لأعلى حد لوحده، حتى لو الموبايل صامت.", "The alarm turns the volume all the way up, even on silent."), 14.sp, color = LocalPalette.current.muted)
+        T(tr("بيبدأ بصوت مقبول ويعلى كل ٣٠ ثانية لحد أعلى صوت، حتى لو الموبايل صامت.", "Starts bearable and gets louder every 30 seconds up to full volume, even on silent."), 14.sp, color = LocalPalette.current.muted)
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             TONES.keys.forEach { k -> ToneRow(tr.tone(k), d.tone == k, playing == k, { set(d.copy(tone = k)) }) { if (playing == k) stop() else play(k) } }
             if (d.tone.startsWith("file:")) ToneRow(tr.tone(d), true, playing == d.tone, {}) { if (playing == d.tone) stop() else play(d.tone) }
@@ -605,13 +613,13 @@ private fun copyTone(c: Context, store: Store, uri: Uri): Pair<String, String>? 
         MediaPlayer().run { try { setDataSource(file.path); prepare() } finally { release() } }
     } catch (e: Exception) { file.delete(); throw e }
     // Drop copies that no alarm uses any more.
-    val used = store.alarms.map { it.tone } + tone
+    val used = store.alarms.map { it.tone } + store.test.alarm.tone + tone
     file.parentFile!!.listFiles()?.filter { "file:${it.name}" !in used }?.forEach { it.delete() }
     tone to title
 }.getOrNull()
 
 @Composable
-private fun SettingsScreen(s: AppState, onPlace: () -> Unit, onDone: () -> Unit) {
+private fun SettingsScreen(s: AppState, onPlace: () -> Unit, onTest: () -> Unit, onDone: () -> Unit) {
     val tr = LocalTr.current
     val p = LocalPalette.current
     val c = LocalContext.current
@@ -632,6 +640,12 @@ private fun SettingsScreen(s: AppState, onPlace: () -> Unit, onDone: () -> Unit)
             }
             T(tr("غيّر", "Change"), 15.sp, weight = FontWeight.Bold)
         }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            HeadingRow(tr("الرنة تبدأ بصوت", "Ring starts"), tr("وتعلى كل ٣٠ ثانية", "Louder every 30 seconds"))
+            val starts = listOf(20, 40, 65)
+            Segments(listOf(tr("هادي", "Soft"), tr("متوسط", "Medium"), tr("عالي", "Loud")), starts.indexOf(s.startVolume)) { s.startVolume = starts[it]; s.store.startVolume = s.startVolume }
+        }
+        BigButton(tr("افتح وضع الاختبار", "Open test mode"), Modifier.fillMaxWidth(), p.surface, p.ink, 50.dp, 15.sp, onTest)
         if (s.missing.isNotEmpty()) NeedsCard(s)
         else T(tr("كل الأذونات اللي المنبه محتاجها شغالة.", "Everything the alarm needs is allowed."), 14.sp, color = p.muted)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -640,6 +654,93 @@ private fun SettingsScreen(s: AppState, onPlace: () -> Unit, onDone: () -> Unit)
             BigButton(tr("افتح إعدادات التطبيق", "Open app settings"), Modifier.fillMaxWidth(), p.surface, p.ink, 50.dp, 15.sp) {
                 c.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${c.packageName}")))
             }
+        }
+    }
+}
+
+/** Try every part of the alarm without the noise. Nothing here changes a real alarm. */
+@Composable
+private fun TestScreen(s: AppState, onTone: () -> Unit, onPractice: () -> Unit, onDone: () -> Unit) {
+    val tr = LocalTr.current
+    val p = LocalPalette.current
+    val c = LocalContext.current
+    val t = s.test
+    val a = t.alarm
+    Page(tr("وضع الاختبار", "Test mode"), tr("تمام", "Done"), onDone) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Heading(tr("اللغز", "Puzzle"))
+            val kinds = listOf("") + PuzzleKind.entries.map { it.name }
+            Segments(listOf(tr("عشوائي", "Any"), tr("حساب", "Math"), tr("مربعات", "Squares"), tr("ترتيب", "Order")), kinds.indexOf(t.kind)) { s.saveTest(t.copy(kind = kinds[it])) }
+            Segments(listOf(0, 1, 2).map(tr::level), a.level) { s.saveTest(t.copy(alarm = a.copy(level = it))) }
+            BigButton(tr("جرّب اللغز من غير صوت", "Try the puzzle silently"), Modifier.fillMaxWidth(), height = 54.dp, size = 16.sp, onClick = onPractice)
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Heading(tr("صوت الاختبار", "Test volume"))
+            Segments(listOf(tr("أنا أتحكم فيه", "I set it"), tr("زي المنبه الحقيقي", "Like a real alarm")), if (t.volume == TestSetup.REAL) 1 else 0) {
+                s.saveTest(t.copy(volume = if (it == 1) TestSetup.REAL else 20))
+            }
+            if (t.volume == TestSetup.REAL) T(tr("بيبدأ بصوت مقبول ويعلى كل ٣٠ ثانية، ومعاه اهتزاز.", "Starts bearable, gets louder every 30 seconds, and vibrates."), 13.sp, color = p.muted)
+            else {
+                val label = if (t.volume == 0) tr("صامت", "Silent") else tr("${tr.digits(t.volume)}٪", "${t.volume}%")
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Slider(
+                        t.volume.toFloat(), { v -> s.test = t.copy(volume = v.roundToInt()) }, Modifier.weight(1f).semantics { contentDescription = tr("صوت الاختبار", "Test volume") },
+                        valueRange = 0f..100f, onValueChangeFinished = { s.saveTest(s.test) },
+                        colors = SliderDefaults.colors(thumbColor = p.pick, activeTrackColor = p.pick, inactiveTrackColor = p.off),
+                    )
+                    T(label, 15.sp, Modifier.width(56.dp), FontWeight.Bold, align = TextAlign.Center)
+                }
+            }
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(p.surface).clickable(role = Role.Button, onClick = onTone).padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                T(tr("النغمة: ", "Tone: ") + tr.tone(a), 15.sp, Modifier.weight(1f), lines = 1)
+                T(tr("غيّر", "Change"), 15.sp, weight = FontWeight.Bold)
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Heading(tr("جرّب الرنة التانية", "Try the second ring"))
+                    T(tr("بعد ٢٠ ثانية من الحل", "20 seconds after solving"), 13.sp, color = p.muted)
+                }
+                FlatSwitch(a.again, tr("جرّب الرنة التانية", "Try the second ring")) { s.saveTest(t.copy(alarm = a.copy(again = it))) }
+            }
+            BigButton(tr("رن دلوقتي", "Ring now"), Modifier.fillMaxWidth(), height = 54.dp, size = 16.sp) { Scheduler.trialNow(c) }
+            BigButton(tr("رن بعد ١٠ ثواني والشاشة مقفولة", "Ring in 10 seconds, screen locked"), Modifier.fillMaxWidth(), p.surface, p.ink, 54.dp, 15.sp) {
+                Scheduler.trialIn(c, 10_000)
+                Toast.makeText(c, tr("اقفل الشاشة دلوقتي", "Lock the screen now"), Toast.LENGTH_LONG).show()
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Heading(tr("المنبهات المتسجلة على الموبايل", "Alarms set on this phone"))
+            val set = s.alarms.filter { it.on }.map { it to s.store.dueAt(it.id) }.filter { it.second > 0 }.sortedBy { it.second }
+            if (set.isEmpty()) T(tr("مفيش منبه شغال دلوقتي.", "No alarm is on."), 14.sp, color = p.muted)
+            set.forEach { (alarm, due) ->
+                val at = Instant.ofEpochMilli(due)
+                Row {
+                    T(alarm.name.ifBlank { tr("منبه", "Alarm") }, 15.sp, Modifier.weight(1f), lines = 1)
+                    val z = at.atZone(ZoneId.systemDefault())
+                    T(tr.day(z.dayOfWeek.value % 7) + " " + tr.clock(at) + " " + tr.half(z.hour), 15.sp, weight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+/** One puzzle after another, with no ring behind it. */
+@Composable
+private fun Practice(s: AppState, onStop: () -> Unit) {
+    val tr = LocalTr.current
+    val c = LocalContext.current
+    fun new(): Puzzle {
+        val kind = PuzzleKind.entries.find { it.name == s.test.kind } ?: Puzzles.pick(s.store.lastPuzzle)
+        s.store.lastPuzzle = kind.name
+        return Puzzles.make(kind, s.test.alarm.level)
+    }
+    var puzzle by remember { mutableStateOf(new()) }
+    key(puzzle) {
+        PuzzleScreen(puzzle, { puzzle = new() }, onStop) {
+            Toast.makeText(c, tr("اتحل صح", "Solved"), Toast.LENGTH_SHORT).show()
+            onStop()
         }
     }
 }

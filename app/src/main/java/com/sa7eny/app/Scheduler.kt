@@ -98,14 +98,29 @@ object Scheduler {
         store.alarms = store.alarms.filter { it.id != a.id }
     }
 
-    fun recheckIn(c: Context, id: Int, minutes: Int): Long {
-        val at = System.currentTimeMillis() + minutes * 60_000L
+    fun recheckIn(c: Context, id: Int, ms: Long): Long {
+        val at = System.currentTimeMillis() + ms
         Store(c).recheck = id to at
         set(c, Ringing.RECHECK, id, at)
         return at
     }
 
     fun trialIn(c: Context, ms: Long) = set(c, Ringing.TRIAL, TRIAL_ID, System.currentTimeMillis() + ms)
+
+    /** Rings the test alarm at once. */
+    fun trialNow(c: Context) {
+        val store = Store(c)
+        if (store.ringing == null) store.ringing = Ringing(TRIAL_ID, Ringing.TRIAL, System.currentTimeMillis())
+        c.startActivity(Intent(c, RingActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    fun stopTrial(c: Context) {
+        val store = Store(c)
+        cancel(c, Ringing.TRIAL, TRIAL_ID)
+        cancel(c, Ringing.RECHECK, TRIAL_ID)
+        if (store.recheck?.first == TRIAL_ID) store.recheck = null
+        if (store.ringing?.isTest == true) RingService.finish(c)
+    }
 
     /** After a restart in the middle of ringing, goes on ringing. */
     fun resumeRinging(c: Context) {
@@ -129,7 +144,7 @@ class AlarmReceiver : BroadcastReceiver() {
             if (kind == Ringing.MAIN && !alarm.on) return
             val current = store.ringing?.takeIf { now - it.since < RingService.MAX_MS }
             // One ring at a time; a real alarm takes over from a second ring or a trial.
-            if (current == null || (current.kind != Ringing.MAIN && kind == Ringing.MAIN)) {
+            if (current == null || ((current.isTest || current.kind != Ringing.MAIN) && kind == Ringing.MAIN)) {
                 store.ringing = Ringing(id, kind, now)
             }
         }

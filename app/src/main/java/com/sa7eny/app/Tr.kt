@@ -67,8 +67,8 @@ class Tr(val arabic: Boolean) {
     }
 
     fun ringName(r: Ringing, a: Alarm?) = when {
-        r.isTrial -> invoke("تجربة الرنة", "Test ring")
         r.isRecheck -> invoke("لسه صاحي؟", "Still awake?")
+        r.isTest -> invoke("وضع الاختبار", "Test mode")
         else -> a?.name.orEmpty().ifBlank { invoke("المنبه", "Alarm") }
     }
 

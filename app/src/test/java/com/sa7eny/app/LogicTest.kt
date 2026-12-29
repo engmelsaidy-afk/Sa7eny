@@ -78,6 +78,17 @@ class LogicTest {
         assertEquals(a, Alarm.fromJson(a.toJson()))
     }
 
+    @Test fun volumeRisesEveryThirtySeconds() {
+        assertEquals(listOf(40, 40, 52, 64, 76, 88, 100, 100), listOf(0L, 29_999, 30_000, 60_000, 90_000, 120_000, 150_000, 3_000_000).map { Loudness.percent(it, 40) })
+        for (max in listOf(7, 15, 16, 100)) for (percent in 0..100) {
+            val (step, player) = Loudness.split(percent, max)
+            assertTrue(step in 1..max)
+            assertEquals(percent / 100f, player * step / max, 0.001f)
+        }
+        assertEquals(0f, Loudness.split(0, 7).second)
+        assertEquals(7 to 1f, Loudness.split(100, 7))
+    }
+
     @Test fun arabicText() {
         val t = Tr(true)
         assertEquals("٥:٠٧", t.clock(5, 7))
