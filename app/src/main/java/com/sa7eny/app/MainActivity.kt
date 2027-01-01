@@ -844,7 +844,7 @@ private fun SettingsScreen(s: AppState, onPlace: () -> Unit, onTest: () -> Unit,
         }
         T(tr("صوت موج البحر تسجيل Luftrum من Freesound برخصة CC BY 4.0، بعد القص.", "Sea waves recorded by Luftrum on Freesound, CC BY 4.0, trimmed."), 12.sp, color = p.muted)
         val version = remember { c.packageManager.getPackageInfo(c.packageName, 0).versionName.orEmpty() }
-        T(tr("صحّيني، النسخة ", "Sa7eny, version ") + tr.digits(version), 14.sp, Modifier.fillMaxWidth(), FontWeight.Bold, align = TextAlign.Center)
+        T(tr("صحّيني، النسخة ", "Sa7eny, version ") + version, 14.sp, Modifier.fillMaxWidth(), FontWeight.Bold, align = TextAlign.Center)
     }
 }
 

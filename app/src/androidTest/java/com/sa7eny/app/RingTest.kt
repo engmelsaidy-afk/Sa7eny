@@ -46,7 +46,7 @@ class RingTest {
         if (o == null) shot("99-failed"); assertNotNull("no '$text'", o); o!!.click()
     }
     /** Android 14 can go on serving an old picture of the screen: setting the service info empties that cache. */
-    private fun fresh() { inst.uiAutomation.run { serviceInfo = serviceInfo } }
+    private fun fresh() { if (android.os.Build.VERSION.SDK_INT >= 34) inst.uiAutomation.run { serviceInfo = serviceInfo } }
     /** Closes a page opened from the alarm, and waits for the alarm to be back. */
     private fun backToAlarm() {
         tap("تمام")
@@ -196,7 +196,7 @@ class RingTest {
         find(By.textStartsWith("الفجر")).click()
         d.wait(Until.findObject(By.textContains("غيّر المكان")), 5000).click(); shot("06-place"); tap("تمام"); tap("إلغاء")
         find(By.desc("الإعدادات")).click(); shot("07-settings")
-        val version = "صحّيني، النسخة " + Tr(true).digits(c.packageManager.getPackageInfo(c.packageName, 0).versionName!!)
+        val version = "صحّيني، النسخة " + c.packageManager.getPackageInfo(c.packageName, 0).versionName
         scrollTo(version); assertTrue(d.hasObject(By.text(version))); shot("07-version")
         tap("تمام")
         find(By.desc("الوضع الغامق")).click(); shot("08-home-dark")
