@@ -14,8 +14,9 @@ android {
         applicationId = "com.sa7eny.app"
         minSdk = 26
         targetSdk = 35
+        // Android only installs over a lower code, so this one keeps counting builds.
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
-        versionName = "1.0.$versionCode"
+        versionName = property("appVersion") as String
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
