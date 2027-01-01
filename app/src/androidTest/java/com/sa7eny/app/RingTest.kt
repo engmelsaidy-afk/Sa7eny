@@ -41,7 +41,12 @@ class RingTest {
     private fun shot(name: String) { d.waitForIdle(1500); Thread.sleep(900); File(c.getExternalFilesDir(null), "$name.png").let { d.takeScreenshot(it) } }
     private fun open() { c.startActivity(Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)); tapReady("منبهاتي", "My alarms") }
     private fun tapReady(vararg any: String) = assertTrue("none of ${any.toList()}", waitFor(15_000) { any.any { d.hasObject(By.text(it)) } })
-    private fun tap(text: String) { val o = d.wait(Until.findObject(By.text(text)), 8000); if (o == null) shot("99-failed"); assertNotNull("no '$text'", o); o.click() }
+    private fun tap(text: String) { var o: androidx.test.uiautomator.UiObject2? = null
+        waitFor(10_000) { fresh(); o = d.findObject(By.text(text)); o != null }
+        if (o == null) shot("99-failed"); assertNotNull("no '$text'", o); o!!.click()
+    }
+    /** Android 14 can go on serving an old picture of the screen: setting the service info empties that cache. */
+    private fun fresh() { inst.uiAutomation.run { serviceInfo = serviceInfo } }
     /** Closes a page opened from the alarm, and waits for the alarm to be back. */
     private fun backToAlarm() {
         tap("تمام")
@@ -52,6 +57,7 @@ class RingTest {
     private fun scrollTo(text: String) {
         val bottom = d.displayHeight * 8 / 10
         repeat(12) {
+            fresh()
             if (d.findObject(By.text(text))?.visibleBounds?.let { it.height() > 20 && it.bottom < bottom } == true) return
             d.swipe(d.displayWidth / 2, d.displayHeight * 7 / 10, d.displayWidth / 2, d.displayHeight * 5 / 10, 40); d.waitForIdle(); Thread.sleep(400)
         }
