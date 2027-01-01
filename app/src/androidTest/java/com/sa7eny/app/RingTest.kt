@@ -41,11 +41,23 @@ class RingTest {
     private fun shot(name: String) { d.waitForIdle(1500); Thread.sleep(900); File(c.getExternalFilesDir(null), "$name.png").let { d.takeScreenshot(it) } }
     private fun open() { c.startActivity(Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)); tapReady("منبهاتي", "My alarms") }
     private fun tapReady(vararg any: String) = assertTrue("none of ${any.toList()}", waitFor(15_000) { any.any { d.hasObject(By.text(it)) } })
-    private fun tap(text: String) { val o = d.wait(Until.findObject(By.text(text)), 8000); assertNotNull("no '$text'", o); o.click() }
+    private fun tap(text: String) { var o: androidx.test.uiautomator.UiObject2? = null
+        waitFor(10_000) { fresh(); o = d.findObject(By.text(text)); o != null }
+        if (o == null) shot("99-failed"); assertNotNull("no '$text'", o); o!!.click()
+    }
+    /** Android 14 can go on serving an old picture of the screen: setting the service info empties that cache. */
+    private fun fresh() { if (android.os.Build.VERSION.SDK_INT >= 34) inst.uiAutomation.run { serviceInfo = serviceInfo } }
+    /** Closes a page opened from the alarm, and waits for the alarm to be back. */
+    private fun backToAlarm() {
+        tap("تمام")
+        if (!waitFor(8000) { d.hasObject(By.text("احفظ المنبه")) }) { shot("99-failed"); throw AssertionError("still on the other page") }
+        d.waitForIdle(); Thread.sleep(500)
+    }
     /** Scrolls the page in small steps until [text] is fully in view. */
     private fun scrollTo(text: String) {
         val bottom = d.displayHeight * 8 / 10
         repeat(12) {
+            fresh()
             if (d.findObject(By.text(text))?.visibleBounds?.let { it.height() > 20 && it.bottom < bottom } == true) return
             d.swipe(d.displayWidth / 2, d.displayHeight * 7 / 10, d.displayWidth / 2, d.displayHeight * 5 / 10, 40); d.waitForIdle(); Thread.sleep(400)
         }
@@ -167,9 +179,9 @@ class RingTest {
         shot("04-typed")
         scrollTo("النغمة")
         shot("05-sound")
-        tap("النغمة"); shot("05-tones"); tap("تمام")
+        tap("النغمة"); shot("05-tones"); backToAlarm()
         scrollTo("أول دقيقة")
-        tap("أول دقيقة"); shot("05-gentle"); tap("موج البحر"); tap("تمام")
+        tap("أول دقيقة"); shot("05-gentle"); tap("موج البحر"); backToAlarm()
         scrollTo("اسمع المراحل كلها في نص دقيقة")
         audio.setStreamVolume(AudioManager.STREAM_ALARM, 3, 0)
         tap("اسمع المراحل كلها في نص دقيقة")
@@ -183,7 +195,10 @@ class RingTest {
         assertTrue(waitFor(4000) { store.alarms.size == 3 })
         find(By.textStartsWith("الفجر")).click()
         d.wait(Until.findObject(By.textContains("غيّر المكان")), 5000).click(); shot("06-place"); tap("تمام"); tap("إلغاء")
-        find(By.desc("الإعدادات")).click(); shot("07-settings"); tap("تمام")
+        find(By.desc("الإعدادات")).click(); shot("07-settings")
+        val version = "صحّيني، النسخة " + c.packageManager.getPackageInfo(c.packageName, 0).versionName
+        scrollTo(version); assertTrue(d.hasObject(By.text(version))); shot("07-version")
+        tap("تمام")
         find(By.desc("الوضع الغامق")).click(); shot("08-home-dark")
         find(By.textStartsWith("الفجر")).click(); shot("09-fajr-dark"); tap("إلغاء")
         store.arabic = false; open(); shot("10-home-en")

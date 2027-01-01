@@ -16,7 +16,7 @@ App to wake me up: منبه أندرويد مايقفش غير لما تحل ل�
 
 ## Development
 
-Kotlin and Jetpack Compose. Every push runs `.github/workflows/build.yml`: unit tests, the APK, and a test that rings a real alarm on a locked emulator and solves the puzzle. A push to `main` also publishes the APK as a release.
+Kotlin and Jetpack Compose. Every push runs `.github/workflows/build.yml`: unit tests, the APK, and a test that rings a real alarm on a locked emulator and solves the puzzle. A push to `main` publishes the APK as a release when `appVersion` in `gradle.properties` is new.
 
 The `SIGNING_KEY` repository secret holds the signing keystore (base64 PKCS12). Without it the APK gets a temporary signature and will not install over an earlier version.
 
